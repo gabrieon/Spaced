@@ -29,7 +29,7 @@ impl App {
         let t = self.time;
         self.window_drag_area(ui, Rect::from_min_size(screen.min, Vec2::new(screen.width(), 90.0 + TITLEBAR_INSET)));
 
-        let w = (screen.width() - 64.0).min(820.0);
+        let w = (screen.width() - 48.0).min(980.0);
         let x0 = screen.center().x - w / 2.0;
         // The page scrolls when the window is shorter than the content.
         let max_scroll = (self.home_content_h - screen.height()).max(0.0);
@@ -38,7 +38,12 @@ impl App {
         }
         self.home_scroll = self.home_scroll.clamp(0.0, max_scroll);
         let page_top = screen.top() - self.home_scroll;
-        let mut y = page_top + TITLEBAR_INSET + 24.0;
+        // Closed home is short. Centre the block in the window so it does
+        // not cling to the top with empty space below.
+        let mut adv_open = ui.ctx().memory(|m| m.data.get_temp::<bool>(Id::new("home-advanced")).unwrap_or(false));
+        let closed_h = TITLEBAR_INSET + 360.0; // approx. height of the closed block
+        let lift = if adv_open { 0.0 } else { ((screen.height() - closed_h) / 2.0).clamp(0.0, 90.0) };
+        let mut y = page_top + TITLEBAR_INSET + 24.0 + lift;
 
         // --- header
         {
@@ -62,33 +67,77 @@ impl App {
         self.update_pill(ui, screen, gear.right());
         y += 92.0;
 
-        // --- disks
-        section_label(ui, Pos2::new(x0, y), tr("DISKS"), &theme);
+        // --- this device: only the current (boot) disk, one big Scan button
+        section_label(ui, Pos2::new(x0, y), tr("THIS DEVICE"), &theme);
         y += 22.0;
         let volumes = self.volumes.clone();
-        for (i, v) in volumes.iter().enumerate() {
-            let rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 76.0));
-            self.volume_card(ui, rect, i, v);
-            y += 86.0;
-        }
-        if volumes.is_empty() {
+        let boot_i = volumes.iter().position(|v| v.is_boot);
+        if let Some(bi) = boot_i {
+            let v = volumes[bi].clone();
+            let rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 104.0));
+            self.volume_card(ui, rect, bi, &v);
+            y += 116.0;
+            if self.sessions.iter().position(|s| matches!(&s.target, Target::Volume(x) if x.mount == v.mount)).is_none() {
+                y += 14.0;
+                let btn = Rect::from_center_size(Pos2::new(screen.center().x, y + 28.0), Vec2::new(300.0, 56.0));
+                self.mark(format!("scan:{}", v.mount), btn);
+                if widgets::button(ui, btn, Id::new("scan-this"), tr("Scan this disk"), Some(Icon::Bolt), BtnStyle::Primary, &theme).clicked() {
+                    self.start_session(Target::Volume(v));
+                }
+                y += 70.0;
+            }
+        } else {
             ui.painter().text(Pos2::new(x0, y + 10.0), Align2::LEFT_TOP, tr("No disks found"), font(13.0), theme.text_faint);
             y += 40.0;
         }
 
-        // --- other sessions (folders, servers, cloud)
+        // --- advanced: the rest of the scannables, collapsed by default
+        y += 8.0;
+        let others_vol: Vec<usize> = volumes.iter().enumerate().filter(|(i, _)| Some(*i) != boot_i).map(|(i, _)| i).collect();
         let others: Vec<usize> = (0..self.sessions.len()).filter(|i| !matches!(self.sessions[*i].target, Target::Volume(_))).collect();
-        if !others.is_empty() {
-            y += 8.0;
-            section_label(ui, Pos2::new(x0, y), tr("RECENT SCANS"), &theme);
-            y += 22.0;
-            for i in others {
-                let rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 64.0));
-                self.session_card(ui, rect, i);
-                y += 74.0;
+        let has_adv = !others_vol.is_empty() || !others.is_empty();
+        let adv_id = Id::new("home-advanced");
+        let ah = 36.0;
+        let adv_rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, ah));
+        let adv_resp = ui.interact(adv_rect, adv_id.with("hit"), Sense::click());
+        if adv_resp.clicked() {
+            adv_open = !adv_open;
+            ui.ctx().memory_mut(|m| m.data.insert_temp(adv_id, adv_open));
+            if adv_open { self.sfx(crate::sound::Sfx::Blip); }
+        }
+        if adv_resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+        {
+            let p = ui.painter();
+            let chev = Rect::from_center_size(Pos2::new(x0 + 22.0, y + ah / 2.0), Vec2::splat(18.0));
+            let pts = if adv_open { vec![Pos2::new(chev.left(), chev.center().y + 3.0), chev.center(), Pos2::new(chev.right(), chev.center().y + 3.0)] } else { vec![Pos2::new(chev.left(), chev.center().y - 3.0), chev.center(), Pos2::new(chev.right(), chev.center().y - 3.0)] };
+            p.line(pts, Stroke::new(1.8, theme.text_dim));
+            p.text(Pos2::new(x0 + 42.0, y + ah / 2.0), Align2::LEFT_CENTER, tr("Advanced"), bold(13.0), theme.text);
+            let hint = if adv_open { tr("Hide") } else { tr("Show other disks, folders, servers and tools") };
+            p.text(Pos2::new(adv_rect.right() - 16.0, y + ah / 2.0), Align2::RIGHT_CENTER, hint, font(12.0), theme.text_dim);
+        }
+        y += ah + 12.0;
+        if adv_open && has_adv {
+            if !others_vol.is_empty() {
+                section_label(ui, Pos2::new(x0, y), tr("OTHER DISKS"), &theme);
+                y += 22.0;
+                for i in others_vol {
+                    let rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 76.0));
+                    self.volume_card(ui, rect, i, &volumes[i]);
+                    y += 86.0;
+                }
+            }
+            if !others.is_empty() {
+                y += 8.0;
+                section_label(ui, Pos2::new(x0, y), tr("RECENT SCANS"), &theme);
+                y += 22.0;
+                for i in others {
+                    let rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 64.0));
+                    self.session_card(ui, rect, i);
+                    y += 74.0;
+                }
             }
         }
-
+        if adv_open {
         // --- add a place
         y += 8.0;
         section_label(ui, Pos2::new(x0, y), tr("SCAN SOMETHING ELSE"), &theme);
@@ -134,6 +183,7 @@ impl App {
             self.open_dupes();
         }
         y += 76.0;
+        } // end Advanced block
 
         let p = ui.painter();
         let foot = format!("v{} · {}", env!("CARGO_PKG_VERSION"), tr("drop a folder anywhere to scan it · Esc goes back"));
@@ -194,6 +244,10 @@ impl App {
         let resp = ui.interact(rect, id, Sense::click());
         let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.15);
         let session = self.sessions.iter().position(|s| matches!(&s.target, Target::Volume(x) if x.mount == v.mount));
+        // The big home card (104 high) has larger type and no small Scan
+        // button; the big centred button below it does the job.
+        let big = rect.height() > 90.0;
+        let show_btn = !(big && session.is_none());
         let r = rect;
         {
             let p = ui.painter();
@@ -201,22 +255,29 @@ impl App {
             p.rect_filled(r, cr(12.0), lerp_color(theme.m3_surface_container, theme.m3_surface_container_high, h));
             p.rect_stroke(r, cr(12.0), Stroke::new(1.0, theme.m3_outline_variant), egui::StrokeKind::Inside);
             // icon tile
-            let tile = Rect::from_min_size(r.min + Vec2::new(14.0, 16.0), Vec2::splat(44.0));
+            let tile_size = if big { 56.0 } else { 44.0 };
+            let tile_off = if big { 24.0 } else { 16.0 };
+            let tile = Rect::from_min_size(r.min + Vec2::new(14.0, tile_off), Vec2::splat(tile_size));
             let tc = if v.is_boot { theme.accent } else if v.removable { theme.warn } else { theme.accent2 };
             p.rect_filled(tile, cr(12.0), tc);
             widgets::draw_icon(p, if v.removable { Icon::External } else { Icon::Disk }, tile.shrink(10.0), Color32::WHITE);
             // texts
-            p.text(Pos2::new(tile.right() + 14.0, r.top() + 26.0), Align2::LEFT_CENTER, &v.name, bold(15.0), theme.text);
+            p.text(Pos2::new(tile.right() + 14.0, r.top() + if big { 38.0 } else { 26.0 }), Align2::LEFT_CENTER, &v.name, bold(if big { 17.0 } else { 15.0 }), theme.text);
             let kind = if v.is_boot { tr("startup disk") } else if v.removable { tr("removable") } else { tr("volume") };
             let sub = format!("{} · {} · {} · {}", fmt_size(v.total), kind, v.fs, v.mount);
             let sub = widgets::truncate(p, &sub, &font(12.0), r.width() - 480.0);
-            p.text(Pos2::new(tile.right() + 14.0, r.top() + 48.0), Align2::LEFT_CENTER, sub, font(12.0), theme.text_dim);
+            p.text(Pos2::new(tile.right() + 14.0, r.top() + if big { 64.0 } else { 48.0 }), Align2::LEFT_CENTER, sub, font(12.0), theme.text_dim);
         }
 
         // right side: bar + button(s)
         let btn = Rect::from_min_size(Pos2::new(r.right() - 118.0, r.center().y - 16.0), Vec2::new(104.0, 32.0));
-        // leave room for the small refresh / cancel button that sits left of `btn`
-        let bar = Rect::from_min_size(Pos2::new(btn.left() - 48.0 - 190.0, r.center().y - 10.0), Vec2::new(190.0, 8.0));
+        // leave room for the small refresh / cancel button that sits left of `btn`;
+        // with no button, the bar takes that space instead
+        let bar = if show_btn {
+            Rect::from_min_size(Pos2::new(btn.left() - 48.0 - 190.0, r.center().y - 10.0), Vec2::new(190.0, 8.0))
+        } else {
+            Rect::from_min_size(Pos2::new(r.right() - 344.0, r.center().y - 10.0), Vec2::new(320.0, 8.0))
+        };
         let p = ui.painter().clone();
         match session.map(|s| &self.sessions[s]) {
             Some(s) if s.is_scanning() => {
@@ -251,7 +312,7 @@ impl App {
                     if widgets::icon_button(ui, rr, id.with("rescan"), Icon::Refresh, &theme, true).clicked() {
                         self.start_session(Target::Volume(v.clone()));
                     }
-                } else if {
+                } else if show_btn && {
                     self.mark(format!("scan:{}", v.mount), btn);
                     widgets::button(ui, btn, id.with("scan"), tr("Scan"), Some(Icon::Bolt), BtnStyle::Primary, &theme).clicked() || resp.clicked()
                 } {

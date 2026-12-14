@@ -52,11 +52,11 @@ const fn c(r: u8, g: u8, b: u8) -> Color32 {
 pub fn all() -> Vec<Theme> {
     let v = vec![
         Theme {
-            // Clean white surfaces, soft greys and Apple system colours.
+            // Apple system grey background, white cards on top.
             name: "Snow",
             dark: false,
-            bg_top: c(0xff, 0xff, 0xff),
-            bg_bottom: c(0xf2, 0xf2, 0xf7),
+            bg_top: c(0xdb, 0xdb, 0xde),
+            bg_bottom: c(0xe5, 0xe5, 0xe8),
             surface: c(0xff, 0xff, 0xff),
             surface_hi: c(0xf5, 0xf5, 0xf7),
             stroke: c(0xd2, 0xd2, 0xd7),
@@ -356,7 +356,7 @@ fn m3(t: &mut Theme) {
     t.m3_on_secondary_container = if t.dark { t.text } else { c(0x33, 0x22, 0x14) };
     t.m3_tertiary_container = lighten(lerp_color(t.surface, t.accent2, 0.38), if t.dark { -0.03 } else { 0.08 });
     t.m3_on_tertiary_container = t.m3_on_secondary_container;
-    t.m3_surface_container_lowest = if t.dark { lighten(t.bg_bottom, -0.015) } else { Color32::WHITE };
+    t.m3_surface_container_lowest = if t.dark { lighten(t.bg_bottom, -0.015) } else { t.surface };
     t.m3_surface_container_low = lerp_color(t.bg_bottom, t.surface, 0.45);
     t.m3_surface_container = t.surface;
     t.m3_surface_container_high = t.surface_hi;

@@ -17,10 +17,10 @@
 </p>
 
 > [!NOTE]
-> **SquirrelDisk 2 is here.** After a few quiet years, SquirrelDisk is back, rebuilt from the ground up by its original author in native Rust: faster, better looking, and with many long-standing bugs fixed on every platform. Completely free, and actively maintained here in this repository.
+> **This is Spaced**, a fork of SquirrelDisk 2.6.2 for Windows and Android: light Apple-grey look, no ads, duplicate finder, a small on-device AI for delete advice, and updates from this repository.
 
 <p align="center">
-  <img src="screenshots/hero.gif" alt="Scanning a disk and exploring the chart" width="860">
+  <img src="screenshots/overview.png" alt="Disk overview in the sunburst chart" width="860">
 </p>
 
 ## Download
@@ -28,10 +28,10 @@
 | Platform | Download |
 |----------|----------|
 | macOS (Apple silicon and Intel) | [SquirrelDisk-macOS.dmg](https://github.com/adileo/squirreldisk/releases/latest/download/SquirrelDisk-macOS.dmg) |
-| Windows 10 / 11 | [Installer (.msi)](https://github.com/adileo/squirreldisk/releases/latest/download/SquirrelDisk-Windows.msi) · [Portable (.exe)](https://github.com/adileo/squirreldisk/releases/latest/download/squirreldisk-x86_64-pc-windows-msvc.exe) |
+| Windows 10 / 11 | [Portable (.exe)](https://github.com/gabrieon/Spaced/releases/latest/download/SquirrelDisk.exe) |
 | Linux (x86_64) | [AppImage](https://github.com/adileo/squirreldisk/releases/latest/download/SquirrelDisk-x86_64.AppImage) · [Archive (.tar.gz)](https://github.com/adileo/squirreldisk/releases/latest/download/SquirrelDisk-Linux-x86_64.tar.gz) |
 
-All builds are on the [releases page](https://github.com/adileo/squirreldisk/releases). SquirrelDisk updates itself when a new version comes out.
+All builds are on the [releases page](https://github.com/gabrieon/Spaced/releases). The Windows build updates itself from that page; the other platforms still point to upstream.
 
 <details>
 <summary>macOS says the app can't be opened</summary>
@@ -78,15 +78,13 @@ To use a specific folder instead, set the `SQUIRRELDISK_CONFIG_DIR` environment 
 
 **Explore by clicking.** Click a slice to zoom in, click the centre to go back. Hover any slice and the side list shows what's inside, biggest first. Tiny files are grouped so the chart stays readable, and you can open any group to see everything in it.
 
-<p align="center"><img src="screenshots/explore.png" alt="Exploring a folder" width="820"></p>
+<p align="center"><img src="screenshots/overview.png" alt="Exploring a folder" width="820"></p>
 
-**Sunburst or treemap.** Prefer boxes to rings? Switch to the treemap in Settings: every folder becomes a box inside its parent, with names and sizes, and everything else works the same way.
-
-<p align="center"><img src="screenshots/treemap.gif" alt="Exploring a disk in the treemap view" width="860"></p>
+**Treemap view.** Prefer boxes to rings? Switch to the treemap in Settings: every folder becomes a box inside its parent, with names and sizes, and everything else works the same way.
 
 **Collect, then clean up.** Drag slices or list rows into the collector at the bottom. When you're ready, move everything to the Trash, delete it for good, or copy it to an external drive or to the cloud first. A progress view keeps you posted, with a little celebration at the end.
 
-<p align="center"><img src="screenshots/collect.gif" alt="Dragging folders into the collector and deleting them" width="860"></p>
+<p align="center"><img src="screenshots/collect.png" alt="Folders collected for deletion" width="820"></p>
 
 **Secure erase.** When you delete for good, you can have every file overwritten three times with zeros, ones and random data (DoD 5220.22-M) before it's removed.
 
@@ -118,29 +116,22 @@ $ squirreldisk scan ~/Projects --depth 2 --top 3
 
 **Speaks your language.** SquirrelDisk is available in 25 languages, including English, 简体中文, हिन्दी, Español, Français, العربية, Português, Русский, Deutsch, 日本語, 한국어 and Italiano. It picks your system language automatically, and you can change it in Settings.
 
-**Make it yours.** Seven colour themes, optional sound effects, and an adjustable chart depth.
+**Make it yours.** Seven colour themes, optional sound effects, and an adjustable chart depth. The default Snow theme is a light Apple grey with white cards.
 
-<p align="center"><img src="screenshots/themes.gif" alt="Switching colour themes" width="860"></p>
+<p align="center"><img src="screenshots/settings.png" alt="Settings with the Snow theme selected" width="820"></p>
 
 ## Screenshots
 
 <p align="center">
   <img src="screenshots/home.png" alt="Home screen" width="420">
   <img src="screenshots/overview.png" alt="Disk overview" width="420">
+  <img src="screenshots/collect.png" alt="Collected items" width="420">
   <img src="screenshots/delete.png" alt="Delete confirmation" width="420">
-  <img src="screenshots/theme-sunset.png" alt="Sunset theme" width="420">
 </p>
-
-## Sponsors
-
-SquirrelDisk is free, and sponsors help keep it that way. Sponsors appear in a small banner inside the app. The banner is chosen on each user's computer, so personal data stays private.
-
-Interested? Head to [squirreldisk.com/sponsors](https://squirreldisk.com/sponsors).
 
 ## Community
 
-- Chat with us on [Discord](https://discord.gg/Xp8QtMM65w)
-- Report bugs and suggest ideas in [issues](https://github.com/adileo/squirreldisk/issues)
+- Report bugs and suggest ideas in [issues](https://github.com/gabrieon/Spaced/issues)
 
 ## Build from source
 
