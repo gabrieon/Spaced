@@ -187,6 +187,8 @@ impl Updater {
                     return Ok(State::UpToDate);
                 }
                 let want = format!("squirreldisk-{}", current_target());
+                // The fork's Release file keeps the plain name below.
+                let plain = format!("SquirrelDisk-{}", current_target());
                 let asset = rel
                     .assets
                     .iter()
@@ -194,7 +196,12 @@ impl Updater {
                         if appimage_path().is_some() {
                             a.name == appimage_asset()
                         } else {
-                            a.name == want || a.name == format!("{want}.exe")
+                            a.name == want
+                                || a.name == format!("{want}.exe")
+                                || a.name == plain
+                                || a.name == format!("{plain}.exe")
+                                || (cfg!(windows) && a.name.eq_ignore_ascii_case("SquirrelDisk.exe"))
+                                || a.name.eq_ignore_ascii_case("squirreldisk.exe")
                         }
                     })
                     .map(|a| a.browser_download_url.clone());

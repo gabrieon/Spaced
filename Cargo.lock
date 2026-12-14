@@ -4135,7 +4135,7 @@ dependencies = [
 
 [[package]]
 name = "squirreldisk"
-version = "2.6.1"
+version = "2.6.2"
 dependencies = [
  "candelabra",
  "candle-core",
