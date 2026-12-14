@@ -39,7 +39,7 @@ mod update;
 mod watch;
 
 /// GitHub repository used for releases, self-update and agent downloads.
-pub const GITHUB_REPO: &str = "adileo/squirreldisk";
+pub const GITHUB_REPO: &str = "gabrieon/Spaced";
 
 fn main() {
     // Invoked by ssh as SSH_ASKPASS helper: answer the prompt and leave.

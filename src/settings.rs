@@ -125,9 +125,9 @@ impl Settings {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        // A file written by the upstream app asks for updates from
-        // adileo/squirreldisk. That build would replace this fork, so turn
-        // it off once. The two rows in Settings still work.
+        // A file written by the upstream app asks for updates from the
+        // old feed. That build would replace this fork, so turn it off
+        // once. The two rows in Settings still work.
         if !s.update_migrated {
             s.auto_update = false;
             s.auto_install = false;

@@ -12,7 +12,7 @@ use eframe::egui;
 use winit::platform::android::activity::AndroidApp;
 
 /// GitHub repository used for releases, self-update and agent downloads.
-pub const GITHUB_REPO: &str = "adileo/squirreldisk";
+pub const GITHUB_REPO: &str = "gabrieon/Spaced";
 
 mod agent;
 mod ai;
