@@ -65,6 +65,10 @@ jobs:
       - run: cargo test --release
       - run: cargo build --release
       - run: copy target\release\squirreldisk.exe squirreldisk-x86_64-pc-windows-msvc.exe
+      # Same exe, plain name: what the fork's Releases ship by hand and what
+      # 2.6.2+ updaters accept. Old versions look only for the triple name
+      # above, new ones accept both, so upload both copies.
+      - run: copy target\release\squirreldisk.exe SquirrelDisk.exe
       # the headless build, a console program: the `squirreldisk` command (see console_shim)
       - run: cargo build --release --no-default-features --target-dir target-cli
       - run: copy target-cli\release\squirreldisk.exe squirreldisk.com
@@ -92,6 +96,7 @@ jobs:
           body_path: .github/release-notes.md
           files: |
             SquirrelDisk-Windows.msi
+            SquirrelDisk.exe
             squirreldisk-x86_64-pc-windows-msvc.exe
 
   linux:
