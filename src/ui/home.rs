@@ -1,7 +1,7 @@
 //! Home screen: disks, recent scans and other sources.
 
 use super::app::{App, Modal, RcloneState, Screen, Target};
-use super::theme::{lerp_color, lighten, with_alpha};
+use super::theme::{lerp_color, with_alpha};
 use super::widgets::{self, bold, cr, font, BtnStyle, Icon};
 use crate::i18n::{tr, tr_status, trf};
 use crate::tree::fmt_size;
@@ -28,7 +28,6 @@ impl App {
         let theme = self.theme.clone();
         let t = self.time;
         self.window_drag_area(ui, Rect::from_min_size(screen.min, Vec2::new(screen.width(), 90.0 + TITLEBAR_INSET)));
-
 
         let w = (screen.width() - 64.0).min(820.0);
         let x0 = screen.center().x - w / 2.0;
@@ -113,7 +112,7 @@ impl App {
             if source_card(ui, rect, Id::new(("src", k)), icon, title, &sub, &theme).clicked() {
                 match action {
                     0 => {
-                        if let Some(p) = rfd::FileDialog::new().set_title(tr("Choose a folder to scan")).pick_folder() {
+                        if let Some(p) = super::pick_folder(tr("Choose a folder to scan")) {
                             self.start_session(Target::Folder(p));
                         }
                     }
@@ -135,10 +134,6 @@ impl App {
             self.open_dupes();
         }
         y += 76.0;
-
-        let ad_rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 52.0));
-        self.sponsor_banner(ui, ad_rect, "home");
-        y += 64.0;
 
         let p = ui.painter();
         let foot = format!("v{} · {}", env!("CARGO_PKG_VERSION"), tr("drop a folder anywhere to scan it · Esc goes back"));
@@ -203,12 +198,12 @@ impl App {
         {
             let p = ui.painter();
             widgets::shadow(p, r, 10.0, 0.5, &theme);
-            p.rect_filled(r, cr(10.0), lerp_color(with_alpha(theme.surface, 0.85), theme.surface_hi, h * 0.6));
-            p.rect_stroke(r, cr(10.0), Stroke::new(1.0, with_alpha(theme.stroke, 0.7)), egui::StrokeKind::Inside);
+            p.rect_filled(r, cr(12.0), lerp_color(theme.m3_surface_container, theme.m3_surface_container_high, h));
+            p.rect_stroke(r, cr(12.0), Stroke::new(1.0, theme.m3_outline_variant), egui::StrokeKind::Inside);
             // icon tile
             let tile = Rect::from_min_size(r.min + Vec2::new(14.0, 16.0), Vec2::splat(44.0));
             let tc = if v.is_boot { theme.accent } else if v.removable { theme.warn } else { theme.accent2 };
-            p.rect_filled(tile, cr(8.0), tc);
+            p.rect_filled(tile, cr(12.0), tc);
             widgets::draw_icon(p, if v.removable { Icon::External } else { Icon::Disk }, tile.shrink(10.0), Color32::WHITE);
             // texts
             p.text(Pos2::new(tile.right() + 14.0, r.top() + 26.0), Align2::LEFT_CENTER, &v.name, bold(15.0), theme.text);
@@ -328,11 +323,13 @@ fn tool_card(ui: &mut Ui, rect: Rect, id: Id, icon: Icon, title: &str, sub: &str
     {
         let p = ui.painter();
         let r = rect;
-        p.rect_filled(r, cr(10.0), lerp_color(with_alpha(theme.surface, 0.8), theme.surface_hi, h * 0.6));
-        p.rect_stroke(r, cr(10.0), Stroke::new(1.0, lerp_color(with_alpha(theme.stroke, 0.6), theme.accent, h * 0.5)), egui::StrokeKind::Inside);
+        p.rect_filled(r, cr(12.0), lerp_color(theme.m3_surface_container, theme.m3_surface_container_high, h));
+        p.rect_stroke(r, cr(12.0), Stroke::new(1.0, lerp_color(theme.m3_outline_variant, theme.m3_primary, h * 0.6)), egui::StrokeKind::Inside);
         let tile = Rect::from_min_size(r.min + Vec2::new(12.0, 12.0), Vec2::splat(40.0));
-        widgets::rounded_hgradient(p, tile, 8.0, theme.accent, theme.accent2);
-        widgets::draw_icon(p, icon, tile.shrink(10.0), Color32::WHITE);
+        let tc2 = if icon == Icon::Copies { theme.m3_tertiary_container } else { theme.m3_secondary_container };
+        p.rect_filled(tile, cr(12.0), tc2);
+        let tcol = if icon == Icon::Copies { theme.m3_on_tertiary_container } else { theme.m3_on_secondary_container };
+        widgets::draw_icon(p, icon, tile.shrink(10.0), tcol);
         p.text(Pos2::new(tile.right() + 12.0, r.top() + 22.0), Align2::LEFT_CENTER, title, bold(14.0), theme.text);
         let status = match running {
             Some(true) => tr("Comparing…").to_string(),
@@ -355,11 +352,11 @@ fn source_card(ui: &mut Ui, rect: Rect, id: Id, icon: Icon, title: &str, sub: &s
     let p = ui.painter();
     let r = rect;
     
-    p.rect_filled(r, cr(10.0), lerp_color(with_alpha(theme.surface, 0.8), theme.surface_hi, h));
-    p.rect_stroke(r, cr(10.0), Stroke::new(1.0, lerp_color(with_alpha(theme.stroke, 0.6), theme.accent, h * 0.7)), egui::StrokeKind::Inside);
+    p.rect_filled(r, cr(16.0), lerp_color(theme.m3_surface_container_low, theme.m3_surface_container, h));
+    p.rect_stroke(r, cr(16.0), Stroke::new(1.0, lerp_color(theme.m3_outline_variant, theme.m3_primary, h * 0.7)), egui::StrokeKind::Inside);
     let ic = Pos2::new(r.left() + 30.0, r.top() + 32.0);
-    p.rect_filled(Rect::from_center_size(ic, Vec2::splat(34.0)), cr(8.0), with_alpha(lighten(theme.accent, 0.05), 0.18 + 0.1 * h));
-    widgets::draw_icon(p, icon, Rect::from_center_size(ic, Vec2::splat(20.0)), lerp_color(theme.accent, theme.text, h * 0.5));
+    p.rect_filled(Rect::from_center_size(ic, Vec2::splat(40.0)), cr(12.0), theme.m3_secondary_container);
+    widgets::draw_icon(p, icon, Rect::from_center_size(ic, Vec2::splat(20.0)), theme.m3_on_secondary_container);
     p.text(Pos2::new(r.left() + 16.0, r.top() + 66.0), Align2::LEFT_CENTER, title, bold(14.0), theme.text);
     let s = widgets::truncate(p, sub, &font(11.5), r.width() - 28.0);
     p.text(Pos2::new(r.left() + 16.0, r.top() + 86.0), Align2::LEFT_CENTER, s, font(11.5), theme.text_dim);

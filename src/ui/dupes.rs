@@ -721,7 +721,7 @@ impl App {
         let was_scanning = d.is_scanning();
         d.poll();
         if was_scanning && !d.is_scanning() && !d.stale {
-            self.sfx(Sfx::Success);
+            self.sfx(Sfx::Done);
         }
         // a server that wants a password: ask once
         if self.modal.is_none() {
@@ -970,7 +970,7 @@ impl App {
             let label = if d.stale { tr("Compare again") } else { tr("Find duplicates") };
             if widgets::button_ex(ui, btn, Id::new("dupes-start"), label, Some(Icon::Search), BtnStyle::Primary, &theme, !d.places.is_empty()).clicked() {
                 d.start();
-                self.sfx(Sfx::Blip);
+                self.sfx(Sfx::ScanStart);
             }
             return;
         }
@@ -990,7 +990,7 @@ impl App {
         if done {
             if widgets::icon_button(ui, action, Id::new("dupes-rescan"), Icon::Refresh, &theme, true).on_hover_text(tr("Compare again")).clicked() {
                 d.start();
-                self.sfx(Sfx::Blip);
+                self.sfx(Sfx::ScanStart);
             }
         } else if widgets::icon_button(ui, action, Id::new("dupes-stop"), Icon::Close, &theme, !d.is_mock()).on_hover_text(tr("Stop")).clicked() {
             d.stop();
@@ -1050,7 +1050,7 @@ impl App {
             d.add_menu = None;
             match &items[k].3 {
                 Pick::Folder => {
-                    for p in rfd::FileDialog::new().set_title(tr("Choose folders to compare")).pick_folders().unwrap_or_default() {
+                    for p in super::pick_folders(tr("Choose folders to compare")).unwrap_or_default() {
                         d.add_place(place_for(&Target::Folder(p)));
                     }
                 }
@@ -2157,7 +2157,7 @@ impl App {
             if let Some(d) = self.dupes.as_mut() {
                 d.removing = Some(remove::start(batches, permanent));
             }
-            self.sfx(Sfx::Crunch);
+            self.sfx(Sfx::Deleted);
             return Some(Modal::DupesRemoving { finished_at: None });
         }
         if close || bd { None } else { Some(Modal::DupesConfirm { ack, permanent }) }
@@ -2170,7 +2170,7 @@ impl App {
         let finished = job.finished.load(Ordering::Relaxed);
         if finished && finished_at.is_none() {
             finished_at = Some(Instant::now());
-            self.sfx(Sfx::Success);
+            self.sfx(Sfx::Done);
         }
         let errors = job.errors.lock().unwrap().clone();
         let mut close = false;

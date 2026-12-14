@@ -7,16 +7,21 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/adileo/squirreldisk"
 
 [features]
-default = ["gui"]
+default = ["gui", "picker", "localai"]
 # Everything needed for the desktop app. Build with --no-default-features
 # to get the tiny headless agent used on remote servers.
-gui = ["dep:eframe", "dep:egui_glow", "dep:notify", "dep:sysinfo", "dep:rodio", "dep:ureq", "dep:self-replace", "dep:rfd", "dep:tiny-skia", "dep:miniz_oxide", "dep:ring", "dep:skrifa"]
+gui = ["dep:eframe", "dep:egui_glow", "dep:notify", "dep:sysinfo", "dep:rodio", "dep:ureq", "dep:self-replace", "dep:tiny-skia", "dep:miniz_oxide", "dep:ring", "dep:skrifa"]
+# The system folder dialog. Android has none, and `rfd` has no backend there,
+# so the Android build uses `gui` alone ("Choose a folder" then does nothing).
+picker = ["dep:rfd"]
+# A small AI model that runs on the computer (Qwen3 0.6B, downloaded once).
+# candelabra is CPU-only by default. Android builds leave this off.
+localai = ["dep:candelabra", "dep:candle-core", "dep:tokenizers"]
 
 [dependencies]
 eframe = { optional = true, version = "0.36", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
 egui_glow = { version = "0.36", optional = true }
 notify = { optional = true, version = "8", default-features = false, features = ["macos_fsevent"] }
-trash = "5"
 sysinfo = { optional = true, version = "0.39", default-features = false, features = ["disk"] }
 rodio = { optional = true, version = "0.22", default-features = false, features = ["playback"] }
 ureq = { optional = true, version = "3", default-features = false, features = ["rustls", "json"] }
@@ -32,16 +37,61 @@ tiny-skia = { version = "0.12", optional = true, default-features = false, featu
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
 md-5 = "0.11.0"
 sha1 = "0.11.0"
+# Small on-device AI (see the `localai` feature). Pure Rust, CPU only:
+# no CUDA, no Metal, so the one Windows build works everywhere.
+candelabra = { version = "0.2", optional = true, default-features = false }
+candle-core = { version = "0.9", optional = true, default-features = false }
+tokenizers = { version = "0.19", optional = true, default-features = false, features = ["onig"] }
+
+# Android starts a NativeActivity, which calls `android_main` in a shared
+# library rather than a `main()` in an executable.
+[lib]
+name = "squirreldisk"
+crate-type = ["cdylib"]
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Security"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Security"] }
 raw-window-handle = "0.6"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# The desktop Trash does not exist on Android (see `delete::to_trash`).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+trash = "5"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# `android-native-activity` makes winit (through eframe) use Android's
+# NativeActivity; the rest of the app is the same code as on the desktop.
+eframe = { optional = true, version = "0.36", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
+winit = { version = "0.30", default-features = false, features = ["android-native-activity", "rwh_06"] }
+# Reads the status bar and gesture bar heights from the Android window.
+jni = "0.21"
+
+[package.metadata.android]
+package = "com.squirreldisk.app"
+apk_name = "squirreldisk"
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.MANAGE_EXTERNAL_STORAGE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+[package.metadata.android.application]
+label = "SquirrelDisk"
+
+[package.metadata.android.signing.release]
+path = "C:/Users/greyd/AppData/Local/Temp/ndk/squirreldisk-release.jks"
+keystore_password = "squirreldisk"
 
 [profile.release]
 opt-level = 3

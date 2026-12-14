@@ -15,6 +15,12 @@ mod settings;
 mod tree;
 
 #[cfg(feature = "gui")]
+mod advisor;
+#[cfg(feature = "gui")]
+mod ai;
+#[cfg(feature = "gui")]
+mod localai;
+#[cfg(feature = "gui")]
 mod disks;
 mod dupes;
 #[cfg(feature = "gui")]
@@ -169,6 +175,9 @@ fn run_gui(folder: Option<std::path::PathBuf>) {
     if cfg!(target_os = "macos") {
         viewport = viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);
     }
+    // Windows keeps its native frame. `ui::titlebar::apply` tints the
+    // caption to the theme colour; the app never draws its own title row
+    // (that broke resize edges and made the window hard to close).
     // centred at the default size; the app then sizes it to the screen
     let options = eframe::NativeOptions { viewport, multisampling: 0, centered: true, ..Default::default() };
     if let Err(e) = eframe::run_native("SquirrelDisk", options, Box::new(|cc| {

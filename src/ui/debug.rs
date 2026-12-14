@@ -97,6 +97,10 @@ impl App {
                     for k in kids {
                         s.collect(k);
                     }
+                    // SQD_BIN=1 opens the collected list, to see it
+                    if std::env::var_os("SQD_BIN").is_some() {
+                        self.bin_open = true;
+                    }
                     // Test-only auto delete, restricted to fake folders.
                     let fake = std::env::var("SQD_SCAN").map(|p| p.contains("sqd-fake")).unwrap_or(false);
                     if fake && std::env::var("SQD_AUTODELETE").is_ok() {
@@ -135,6 +139,25 @@ impl App {
                     let kind = m.trim_start_matches("cloud").trim_start_matches(':');
                     self.open_modal(Modal::CloudAccount(Box::new(super::cloud::AccountForm::with_provider(kind, &[]))))
                 }
+                Ok("advice") => self.open_modal(Modal::Advice { session: 0, scroll: 0.0, content_h: 0.0 }),
+                Ok("share") => self.open_modal(Modal::Share { session: 0, pasted: String::new(), scroll: 0.0, content_h: 0.0 }),
+                Ok("ai-chat") => {
+                    let (key, url, model) = (self.settings.ai_key.clone(), self.settings.ai_url.clone(), self.settings.ai_model.clone());
+                    let mut chat = vec![crate::ai::Turn::me(crate::ai::DEFAULT_QUESTION)];
+                    chat.push(crate::ai::Turn { me: false, text: super::modals::FAKE_ANSWER.to_string(), err: false });
+                    self.open_modal(Modal::Ai { session: 0, question: String::new(), key, url, model, job: None, chat, scroll: 0.0, content_h: 0.0 });
+                }
+                Ok("ai") => {
+                    let (key, url, model) = (self.settings.ai_key.clone(), self.settings.ai_url.clone(), self.settings.ai_model.clone());
+                    let question = crate::ai::DEFAULT_QUESTION.to_string();
+                    // SQD_AI_FAKE=1: a made-up answer, to see the result layout
+                    let job = std::env::var_os("SQD_AI_FAKE").map(|_| {
+                        let job = std::sync::Arc::new(crate::ai::Job::default());
+                        job.set(Ok(super::modals::FAKE_ANSWER.to_string()));
+                        job
+                    });
+                    self.open_modal(Modal::Ai { session: 0, question, key, url, model, job, chat: Vec::new(), scroll: 0.0, content_h: 0.0 });
+                }
                 Ok("rclone") => {
                     self.open_modal(Modal::Rclone { path: String::new(), confirm_remove: None });
                     // SQD_RCLONE_INSTALL=1 presses "Install rclone" right away
@@ -167,8 +190,8 @@ impl App {
         for img in images {
             let path = format!("{prefix}-{}.bmp", self.debug.taken);
             let _ = write_bmp(&path, &img);
-            let _ = std::process::Command::new("sips").args(["-s", "format", "png", &path, "--out", &path.replace(".bmp", ".png")]).output();
-            let _ = std::fs::remove_file(&path);
+            if cfg!(target_os = "macos") { let _ = std::process::Command::new("sips").args(["-s", "format", "png", &path, "--out", &path.replace(".bmp", ".png")]).output();
+            let _ = std::fs::remove_file(&path); }
             self.debug.taken += 1;
             if self.debug.taken >= self.debug.shots.len() && std::env::var("SQD_QUIT").is_ok() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);

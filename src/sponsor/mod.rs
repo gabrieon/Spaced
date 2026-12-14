@@ -207,33 +207,12 @@ pub struct Sponsors {
 }
 
 impl Sponsors {
-    /// Downloads the catalog and, if allowed, flushes yesterday's view totals.
-    /// The catalog is then refreshed every hour while the app is open.
-    pub fn start(measurement: bool) -> Sponsors {
+    /// The banner is switched off in this fork, so nothing is downloaded
+    /// and no counters are sent. The catalog stays empty.
+    pub fn start(_measurement: bool) -> Sponsors {
         let catalog = Arc::new(Mutex::new(Vec::new()));
         let signals = Arc::new(Mutex::new(Signals { os: "", ..Default::default() }));
-        let pending = Arc::new(Mutex::new(wire::PendingCounts::load()));
-        let (c, s, p) = (catalog.clone(), signals.clone(), pending.clone());
-        std::thread::spawn(move || {
-            let detected = Signals::detect();
-            {
-                let mut sig = s.lock().unwrap();
-                sig.os = detected.os;
-                sig.lang = detected.lang;
-            }
-            if let Some(ads) = wire::fetch_catalog(false) {
-                *c.lock().unwrap() = ads;
-            }
-            if measurement {
-                wire::report_counts_if_due(&p);
-            }
-            loop {
-                std::thread::sleep(std::time::Duration::from_secs(3600));
-                if let Some(ads) = wire::fetch_catalog(true) {
-                    *c.lock().unwrap() = ads;
-                }
-            }
-        });
+        let pending = Arc::new(Mutex::new(wire::PendingCounts::default()));
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7);
         Sponsors { catalog, signals, seed, seen: Mutex::new(HashSet::new()), pending }
     }

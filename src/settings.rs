@@ -56,6 +56,10 @@ pub struct Settings {
     pub auto_update: bool,
     /// Download new versions in the background; they're applied on restart.
     pub auto_install: bool,
+    /// The one-time switch away from the upstream update feed. Older files
+    /// say "yes" to both update rows, and that would replace this fork with
+    /// the upstream build.
+    pub update_migrated: bool,
     pub rings: usize,
     /// "sunburst" (default) or "treemap".
     pub chart_style: String,
@@ -72,18 +76,26 @@ pub struct Settings {
     pub folder_menu: bool,
     /// The `squirreldisk` command was set up (or tried) at first launch.
     pub cli_offered: bool,
+    /// AI advice: the user's own key, provider address and model.
+    pub ai_key: String,
+    pub ai_url: String,
+    pub ai_model: String,
+    /// Use the small AI model on this computer (downloaded once) instead
+    /// of a provider with a key. False keeps the old cloud behaviour.
+    pub ai_local: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            theme: "Hazelnut".into(),
+            theme: "Snow".into(),
             language: "auto".into(),
             sound: false,
             volume: 0.6,
             shader_fx: true,
-            auto_update: true,
-            auto_install: true,
+            auto_update: false,
+            auto_install: false,
+            update_migrated: false,
             rings: 6,
             chart_style: "sunburst".into(),
             watch_fs: true,
@@ -95,6 +107,10 @@ impl Default for Settings {
             sponsor_measurement: true,
             folder_menu: false,
             cli_offered: false,
+            ai_key: String::new(),
+            ai_url: "https://api.openai.com/v1".into(),
+            ai_model: "gpt-4o-mini".into(),
+            ai_local: false,
         }
     }
 }
@@ -105,10 +121,20 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        Self::path()
+        let mut s: Settings = Self::path()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // A file written by the upstream app asks for updates from
+        // adileo/squirreldisk. That build would replace this fork, so turn
+        // it off once. The two rows in Settings still work.
+        if !s.update_migrated {
+            s.auto_update = false;
+            s.auto_install = false;
+            s.update_migrated = true;
+            s.save();
+        }
+        s
     }
 
     pub fn save(&self) {

@@ -21,6 +21,12 @@ pub enum Sfx {
     Error,
     /// Drag started.
     Pick,
+    /// A scan just began: two rising notes.
+    ScanStart,
+    /// A scan or delete finished well: a short rising tune.
+    Done,
+    /// One item was deleted: a short crunch over a low note.
+    Deleted,
 }
 
 pub struct Sounds {
@@ -110,6 +116,58 @@ fn blip(up: bool) -> Vec<f32> {
         .collect()
 }
 
+/// One soft tone with harmonics, like a piano note: bright at the start,
+/// then a long fall. `attack` keeps clicks out.
+fn tone(out: &mut [f32], at: f32, freq: f32, gain: f32, decay: f32) {
+    let start = samples(at);
+    for i in start..out.len() {
+        let t = (i - start) as f32 / SR as f32;
+        let env = (1.0 - (-t * 260.0).exp()) * (-t * decay).exp();
+        if env < 0.001 && t > 0.4 {
+            break;
+        }
+        let s = (TAU * freq * t).sin() * 0.62 + (TAU * freq * 2.0 * t).sin() * 0.20 + (TAU * freq * 3.0 * t).sin() * 0.07 + (TAU * freq * 4.01 * t).sin() * 0.03;
+        out[i] += s * env * gain;
+    }
+}
+
+/// A big version of [`success`]: low note, then C-E-G-C, with a soft chord
+/// under the last note. Written as a small note pattern, in the style of
+/// the `walzer` song library (notes, chords, short loops).
+fn done() -> Vec<f32> {
+    let mut out = vec![0.0f32; samples(1.6)];
+    tone(&mut out, 0.0, 130.81, 0.32, 3.2); // C3, low root
+    tone(&mut out, 0.03, 523.25, 0.34, 3.4); // C5
+    tone(&mut out, 0.16, 659.25, 0.34, 3.4); // E5
+    tone(&mut out, 0.29, 783.99, 0.34, 3.2); // G5
+    tone(&mut out, 0.42, 1046.5, 0.38, 2.2); // C6
+    // chord under the end: C major, quiet
+    for f in [261.63f32, 329.63, 392.0, 523.25] {
+        tone(&mut out, 0.42, f, 0.10, 2.4);
+    }
+    out
+}
+
+/// Two rising notes when a scan starts.
+fn scan_start() -> Vec<f32> {
+    let mut out = vec![0.0f32; samples(0.65)];
+    tone(&mut out, 0.0, 392.0, 0.30, 5.0); // G4
+    tone(&mut out, 0.11, 587.33, 0.34, 4.0); // D5
+    out
+}
+
+/// A delete: the crunch, with a low falling note under it.
+fn deleted() -> Vec<f32> {
+    let base = crunch();
+    let mut out = vec![0.0f32; samples(0.55)];
+    for i in 0..base.len().min(out.len()) {
+        out[i] += base[i] * 0.85;
+    }
+    tone(&mut out, 0.0, 196.0, 0.22, 6.0); // G3
+    tone(&mut out, 0.06, 146.83, 0.20, 7.0); // D3
+    out
+}
+
 fn error() -> Vec<f32> {
     let n = samples(0.35);
     (0..n)
@@ -152,6 +210,9 @@ impl Sounds {
             (Sfx::BlipDown, blip(false)),
             (Sfx::Error, error()),
             (Sfx::Pick, pick()),
+            (Sfx::ScanStart, scan_start()),
+            (Sfx::Done, done()),
+            (Sfx::Deleted, deleted()),
         ];
         Sounds { sink, bank, last: Default::default() }
     }

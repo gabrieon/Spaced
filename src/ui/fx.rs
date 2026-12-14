@@ -193,8 +193,8 @@ impl Toasts {
             t.y += (target - t.y) * k;
             let rect = Rect::from_min_size(Pos2::new(screen.right() - w - 24.0, t.y), Vec2::new(w, h));
             widgets::shadow(&painter, rect, 8.0, a, theme);
-            painter.rect_filled(rect, cr(8.0), with_alpha(theme.surface_hi, a));
-            painter.rect_stroke(rect, cr(8.0), Stroke::new(1.0, with_alpha(t.color, 0.6 * a)), egui::StrokeKind::Inside);
+            painter.rect_filled(rect, cr(999.0), with_alpha(theme.m3_surface_container_high, a));
+            painter.rect_stroke(rect, cr(999.0), Stroke::new(1.0, with_alpha(t.color, 0.6 * a)), egui::StrokeKind::Inside);
             painter.circle_filled(Pos2::new(rect.left() + 18.0, rect.center().y), 4.5, with_alpha(t.color, a));
             painter.galley(Pos2::new(rect.left() + 30.0, rect.center().y - galley.size().y / 2.0), galley, with_alpha(theme.text, a));
             y = t.y - 8.0;

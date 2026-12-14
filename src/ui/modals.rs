@@ -15,6 +15,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+/// A made-up answer, for `SQD_AI_FAKE=1` screenshots of the result layout.
+pub(super) const FAKE_ANSWER: &str = "## What is taking the space
+\nYour home folder holds 175 GB, and 99 GB of that is AppData.\n\n## Safe to delete now\n\n- C:\\Users\\greyd\\AppData\\Local\\npm-cache — 7.9 GB. Download cache for Node packages; it rebuilds itself.\n- C:\\Users\\greyd\\AppData\\Local\\Temp — 3.5 GB. Temporary files of running programs.\n- C:\\Users\\greyd\\AppData\\Local\\NVIDIA — 11.5 GB. GPU shader cache; games rebuild it on first launch.\n\n## Check before you delete\n\n- C:\\Movies — 36 GB. Video files; keep what you still watch.\n- C:\\Users\\greyd\\AppData\\Local\\Programs — 13.6 GB. Apps installed for your user only.\n\n## Keep\n\n- C:\\Windows (49 GB) and C:\\ProgramData\\Microsoft — Windows itself.\n";
+
 thread_local! {
     /// Rects registered inside modal closures (which can't borrow `App`).
     static MARKS: std::cell::RefCell<Vec<(String, Rect)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -36,9 +40,9 @@ pub(super) fn modal_frame(ctx: &egui::Context, opened: Instant, size: Vec2, them
         let size = Vec2::new(size.x.min(screen.width() - 32.0), size.y.min(screen.height() - 32.0));
         let card = Rect::from_center_size(screen.center() + Vec2::new(0.0, (1.0 - e) * 8.0), size);
         let p = ui.painter();
-        widgets::shadow(p, card, 14.0, 1.3 * e, theme);
-        p.rect_filled(card, cr(14.0), with_alpha(lerp_color(theme.surface, theme.bg_top, 0.3), e));
-        p.rect_stroke(card, cr(14.0), Stroke::new(1.0, with_alpha(theme.stroke, e)), egui::StrokeKind::Inside);
+        widgets::shadow(p, card, 28.0, 1.6 * e, theme);
+        p.rect_filled(card, cr(28.0), with_alpha(lerp_color(theme.m3_surface_container_high, theme.surface, 0.25), e));
+        p.rect_stroke(card, cr(28.0), Stroke::new(1.0, with_alpha(theme.m3_outline_variant, e)), egui::StrokeKind::Inside);
         // gentle accent glow at the top
         let p2 = p.with_clip_rect(card);
         let _ = &p2;
@@ -66,6 +70,27 @@ pub(super) fn close_button(ui: &mut Ui, card: Rect, theme: &Theme) -> bool {
     widgets::icon_button(ui, r, Id::new("modal-close"), Icon::Close, theme, true).clicked()
 }
 
+/// "- ", "* ", "• " or "1. " at the start of a line: the text after it.
+fn marker(line: &str) -> Option<&str> {
+    let t = line.trim_start();
+    for m in ["- ", "* ", "\u{2022} ", "\u{2013} "] {
+        if let Some(r) = t.strip_prefix(m) {
+            return Some(r);
+        }
+    }
+    let (num, rest) = t.split_once(". ")?;
+    if !num.is_empty() && num.len() <= 2 && num.chars().all(|c| c.is_ascii_digit()) {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+/// Drops the markdown marks the app does not draw.
+fn clean(s: &str) -> String {
+    s.trim_start_matches('#').trim().replace("**", "").replace('`', "")
+}
+
 pub(super) fn wrapped(ui: &Ui, pos: Pos2, width: f32, text: &str, f: egui::FontId, color: Color32) -> f32 {
     let g = ui.painter().layout(text.to_string(), f, color, width);
     let h = g.size().y;
@@ -79,6 +104,7 @@ impl App {
         MARKS.with(|m| m.borrow_mut().clear());
         let keep = match modal {
             Modal::Settings => self.settings_modal(ctx),
+            Modal::Shortcuts => self.shortcuts_modal(ctx),
             Modal::Ssh { host, path } => self.ssh_modal(ctx, host, path),
             Modal::Rclone { path, confirm_remove } => self.cloud_modal(ctx, path, confirm_remove),
             Modal::CloudAccount(f) => self.account_modal(ctx, f),
@@ -89,6 +115,9 @@ impl App {
             Modal::Error { title: t, message } => self.error_modal(ctx, t, message),
             Modal::SshAuth { host, path, secret, retry } => self.ssh_auth_modal(ctx, host, path, secret, retry),
             Modal::Update { scroll, content_h } => self.update_modal(ctx, scroll, content_h),
+            Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h } => self.ai_modal(ctx, session, question, key, url, model, job, chat, scroll, content_h),
+            Modal::Share { session, pasted, scroll, content_h } => self.share_modal(ctx, session, pasted, scroll, content_h),
+            Modal::Advice { session, scroll, content_h } => self.advice_modal(ctx, session, scroll, content_h),
             Modal::DupesConfirm { ack, permanent } => self.dupes_confirm_modal(ctx, ack, permanent),
             Modal::DupesRemoving { finished_at } => self.dupes_removing_modal(ctx, finished_at),
         };
@@ -99,6 +128,40 @@ impl App {
         for (name, rect) in MARKS.with(|m| std::mem::take(&mut *m.borrow_mut())) {
             self.mark(name, rect);
         }
+    }
+
+    fn shortcuts_modal(&mut self, ctx: &egui::Context) -> Option<Modal> {
+        let theme = self.theme.clone();
+        let mut close = false;
+        let rows: [(&str, &str); 8] = [
+            ("Esc", tr("Back one folder, or close this window")),
+            ("Backspace", tr("Go up one folder")),
+            ("Double-click", tr("Zoom into a folder or a slice")),
+            ("Drag", tr("Collect a row or slice for deletion")),
+            ("Delete", tr("Collect the selected row")),
+            ("Ctrl + ,", tr("Open Settings")),
+            ("F1", tr("Show this list")),
+            ("Ctrl + Q", tr("Quit, after the scan stops")),
+        ];
+        let card_h = 108.0 + rows.len() as f32 * 30.0 + 60.0;
+        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(520.0, card_h), &theme, |ui, card| {
+            title(ui, card, tr("Keyboard shortcuts"), Some(tr("The keys that do the most, without the mouse.")), &theme);
+            close = close_button(ui, card, &theme);
+            let x0 = card.left() + 28.0;
+            let w = card.width() - 56.0;
+            let mut y = card.top() + 96.0;
+            for (key, what) in rows {
+                let p = ui.painter();
+                p.rect_filled(Rect::from_min_size(Pos2::new(x0, y - 10.0), Vec2::new(112.0, 24.0)), cr(6.0), with_alpha(theme.surface_hi, 0.9));
+                p.text(Pos2::new(x0 + 10.0, y + 2.0), Align2::LEFT_CENTER, key, bold(12.0), theme.text);
+                let what = widgets::truncate(p, what, &font(12.5), w - 126.0);
+                p.text(Pos2::new(x0 + 126.0, y + 2.0), Align2::LEFT_CENTER, what, font(12.5), theme.text_dim);
+                y += 30.0;
+            }
+            let b = Rect::from_min_size(Pos2::new(card.right() - 128.0, card.bottom() - 56.0), Vec2::new(100.0, 36.0));
+            close |= widgets::button(ui, b, Id::new("keys-ok"), tr("Got it"), None, BtnStyle::Primary, &theme).clicked();
+        });
+        if close || bd { None } else { Some(Modal::Shortcuts) }
     }
 
     fn ssh_auth_modal(&mut self, ctx: &egui::Context, host: String, path: String, mut secret: String, retry: bool) -> Option<Modal> {
@@ -359,14 +422,12 @@ impl App {
                 }
                 y += 50.0;
 
-                let rows: [(&str, &str, u8); 7] = [
+                let rows: [(&str, &str, u8); 5] = [
                     (tr("Sound effects"), tr("Plops, crunches and a little fanfare"), 0),
                     (tr("Shader effects"), tr("GPU-rendered, anti-aliased segments (turn off on very old GPUs)"), 1),
                     (tr("Watch for changes"), tr("Update the chart when files change on disk"), 2),
                     (tr("Check for updates"), tr("Look for new releases on GitHub at launch"), 3),
-                (tr("Install updates automatically"), tr("Download new versions in the background and apply them on restart"), 6),
-                    (tr("Personalized sponsors"), tr("Picked on this computer from disk categories; nothing about you is sent"), 4),
-                    (tr("Anonymous sponsor stats"), tr("Daily view totals and click counts, with no ID of any kind"), 5),
+                    (tr("Install updates automatically"), tr("Download new versions in the background and apply them on restart"), 4),
                 ];
                 for (label, sub, k) in rows {
                     let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 44.0));
@@ -379,22 +440,11 @@ impl App {
                         1 => &mut s.shader_fx,
                         2 => &mut s.watch_fs,
                         3 => &mut s.auto_update,
-                        4 => &mut s.personalized_sponsors,
-                    6 => &mut s.auto_install,
-                        _ => &mut s.sponsor_measurement,
+                        _ => &mut s.auto_install,
                     };
                     widgets::toggle(ui, tgl, Id::new(("set-toggle", k)), v, &theme);
                     y += 46.0;
                 }
-                // Transparency: exactly what the sponsor feature knows, all local.
-                let sig = self.sponsors.signals();
-                let mut known: Vec<&str> = sig.interests.iter().map(|i| i.label()).collect();
-                known.sort();
-                let interests = if !s.personalized_sponsors { tr("off").to_string() } else if known.is_empty() { tr("none yet").to_string() } else { known.join(", ") };
-                let local = trf("Known only on this device: {interests}  ·  views waiting to be reported: {views}", &[("interests", &interests), ("views", &self.sponsors.pending_views())]);
-                let local = widgets::truncate(ui.painter(), &local, &font(11.0), w);
-                ui.painter().text(Pos2::new(x0, y + 4.0), Align2::LEFT_CENTER, local, font(11.0), theme.text_faint);
-                y += 22.0;
                 let p = ui.painter();
                 p.text(Pos2::new(x0, y + 12.0), Align2::LEFT_CENTER, tr("Chart depth"), bold(13.5), theme.text);
                 p.text(Pos2::new(x0, y + 30.0), Align2::LEFT_CENTER, trf("{rings} rings — fewer is faster on old machines", &[("rings", &s.rings)]), font(11.5), theme.text_dim);
@@ -448,7 +498,7 @@ impl App {
                 }
                 y += 50.0;
 
-                end_y = y - top + 16.0;
+                end_y = y - top + 32.0;
             });
             content_h = end_y;
             if max_scroll > 0.0 {
@@ -456,11 +506,11 @@ impl App {
                 let p = ui.painter();
                 let bg = lerp_color(theme.surface, theme.bg_top, 0.3);
                 if scroll > 1.0 {
-                    let r = Rect::from_min_size(body.left_top(), Vec2::new(body.width() - 14.0, 18.0));
+                    let r = Rect::from_min_size(body.left_top(), Vec2::new(body.width() - 14.0, 28.0));
                     widgets::vgradient(p, r, bg, with_alpha(bg, 0.0));
                 }
                 if scroll < max_scroll - 1.0 {
-                    let r = Rect::from_min_max(Pos2::new(body.left(), body.bottom() - 18.0), Pos2::new(body.right() - 14.0, body.bottom()));
+                    let r = Rect::from_min_max(Pos2::new(body.left(), body.bottom() - 28.0), Pos2::new(body.right() - 14.0, body.bottom()));
                     widgets::vgradient(p, r, with_alpha(bg, 0.0), bg);
                 }
                 // custom scrollbar
@@ -594,6 +644,627 @@ impl App {
             self.settings.save();
         }
         if close || bd { None } else { Some(Modal::Settings) }
+    }
+
+    /// Built-in advice: what is safe, what to check and what to keep. No
+    /// network, no key, no model: it reads the tree and the safety rules.
+    fn advice_modal(&mut self, ctx: &egui::Context, session: usize, mut scroll: f32, mut content_h: f32) -> Option<Modal> {
+        use crate::advisor::Class;
+        let theme = self.theme.clone();
+        let (mut close, mut collect, mut ask_ai) = (false, false, false);
+        let Some(s) = self.sessions.get(session) else { return None };
+        let findings = {
+            let t = s.tree.read().unwrap();
+            crate::advisor::advice(&t, &crate::safety::Rules::current())
+        };
+        let safe: u64 = findings.iter().filter(|f| f.class == Class::Safe).map(|f| f.size).sum();
+        let check: u64 = findings.iter().filter(|f| f.class == Class::Check).map(|f| f.size).sum();
+        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(660.0, 620.0), &theme, |ui, card| {
+            title(ui, card, tr("What can I delete?"), Some(&tr("Built-in advice: it works offline and nothing is sent.")), &theme);
+            close = close_button(ui, card, &theme);
+            let x0 = card.left() + 28.0;
+            let w = card.width() - 56.0;
+            {
+                let p = ui.painter();
+                p.text(Pos2::new(x0, card.top() + 92.0), Align2::LEFT_TOP, trf("{size} can be freed now", &[("size", &fmt_size(safe))]), bold(15.0), theme.ok);
+                p.text(
+                    Pos2::new(x0, card.top() + 114.0),
+                    Align2::LEFT_TOP,
+                    trf("{size} needs your decision", &[("size", &fmt_size(check))]),
+                    font(12.5),
+                    theme.text_dim,
+                );
+            }
+            let body = Rect::from_min_max(Pos2::new(card.left(), card.top() + 144.0), Pos2::new(card.right(), card.bottom() - 80.0));
+            if ui.rect_contains_pointer(body) {
+                scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+            }
+            scroll = scroll.clamp(0.0, (content_h - body.height()).max(0.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                ui.set_clip_rect(body.intersect(ui.clip_rect()));
+                let top = body.top() - scroll;
+                let mut y = top;
+                let sections = [
+                    (Class::Safe, tr("SAFE TO DELETE NOW"), theme.ok, 30),
+                    (Class::Check, tr("CHECK BEFORE YOU DELETE"), theme.warn, 30),
+                    (Class::Keep, tr("KEEP"), theme.text_faint, 5),
+                ];
+                for (class, heading, color, max) in sections {
+                    let items: Vec<&crate::advisor::Finding> = findings.iter().filter(|f| f.class == class).collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, heading, bold(11.0), color);
+                    y += 20.0;
+                    for f in items.iter().take(max) {
+                        let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 44.0));
+                        let p = ui.painter();
+                        p.rect_filled(r, cr(8.0), with_alpha(theme.bg_bottom, 0.35));
+                        p.text(Pos2::new(r.left() + 12.0, r.top() + 9.0), Align2::LEFT_TOP, widgets::truncate(p, &f.rel, &bold(12.5), w - 130.0), bold(12.5), theme.text);
+                        p.text(Pos2::new(r.left() + 12.0, r.top() + 26.0), Align2::LEFT_TOP, widgets::truncate(p, f.what, &font(10.5), w - 130.0), font(10.5), theme.text_dim);
+                        p.text(Pos2::new(r.right() - 12.0, r.center().y), Align2::RIGHT_CENTER, fmt_size(f.size), bold(12.5), theme.text_dim);
+                        y += 48.0;
+                    }
+                    if items.len() > max {
+                        ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, trf("and {count} more…", &[("count", &(items.len() - max))]), font(11.5), theme.text_faint);
+                        y += 22.0;
+                    }
+                    y += 12.0;
+                }
+                if findings.is_empty() {
+                    ui.painter().text(
+                        Pos2::new(x0, y),
+                        Align2::LEFT_TOP,
+                        tr("Nothing large enough to comment on. Use Ask AI for a closer look."),
+                        font(12.5),
+                        theme.text_dim,
+                    );
+                    y += 24.0;
+                }
+                content_h = y - top + 8.0;
+            });
+            // soft edge above the buttons: a half row never looks cut
+            let bg = lerp_color(theme.m3_surface_container_high, theme.surface, 0.25);
+            let fr = Rect::from_min_max(Pos2::new(body.left(), body.bottom() - 16.0), Pos2::new(body.right(), body.bottom()));
+            widgets::vgradient(ui.painter(), fr, with_alpha(bg, 0.0), bg);
+            let ok = Rect::from_min_size(Pos2::new(card.right() - 28.0 - 212.0, card.bottom() - 54.0), Vec2::new(212.0, 38.0));
+            mark("advice-collect", ok);
+            collect = widgets::button_ex(ui, ok, Id::new("advice-collect"), tr("Put safe items in the bin"), Some(Icon::Trash), BtnStyle::Primary, &theme, safe > 0).clicked();
+            let ai = Rect::from_min_size(Pos2::new(x0, card.bottom() - 54.0), Vec2::new(150.0, 38.0));
+            ask_ai = widgets::button(ui, ai, Id::new("advice-ai"), tr("Ask AI"), Some(Icon::Sparkle), BtnStyle::Ghost, &theme).clicked();
+        });
+        if collect {
+            let mut n = 0;
+            let mut added = 0u64;
+            if let Some(s) = self.sessions.get_mut(session) {
+                for f in findings.iter().filter(|f| f.class == Class::Safe) {
+                    if s.collect(f.node) {
+                        n += 1;
+                        added += f.size;
+                    }
+                }
+            }
+            let msg = trf("{count} items ({size}) added to the bin", &[("count", &n), ("size", &fmt_size(added))]);
+            self.toasts.push(msg, self.theme.ok);
+            return None;
+        }
+        if ask_ai {
+            self.open_modal(Modal::Ai {
+                session,
+                question: crate::ai::DEFAULT_QUESTION.to_string(),
+                key: self.settings.ai_key.clone(),
+                url: self.settings.ai_url.clone(),
+                model: self.settings.ai_model.clone(),
+                job: None,
+                chat: Vec::new(),
+                scroll: 0.0,
+                content_h: 0.0,
+            });
+            return None;
+        }
+        if close || bd {
+            return None;
+        }
+        Some(Modal::Advice { session, scroll, content_h })
+    }
+
+    /// Ask an AI about the open scan. The talk runs on a thread; this window
+    /// polls it. Nothing is sent until the user presses Ask.
+    #[allow(clippy::too_many_arguments)]
+    fn ai_modal(
+        &mut self,
+        ctx: &egui::Context,
+        session: usize,
+        mut question: String,
+        mut key: String,
+        mut url: String,
+        mut model: String,
+        mut job: Option<Arc<crate::ai::Job>>,
+        mut chat: Vec<crate::ai::Turn>,
+        mut scroll: f32,
+        mut content_h: f32,
+    ) -> Option<Modal> {
+        let theme = self.theme.clone();
+        let (mut close, mut go, mut open_settings, mut find_local, mut share) = (false, false, false, false, false);
+        let (mut dl_start, mut local_use, mut local_del) = (false, false, false);
+        let local_on = self.settings.ai_local;
+        let local_ready = crate::localai::is_downloaded();
+        let dl_busy = self.local_dl.as_ref().is_some_and(|d| !d.is_finished());
+        // a finished download: tell the user, then forget the state
+        if let Some(d) = self.local_dl.as_ref() {
+            if d.is_finished() {
+                if let Some(r) = d.take_result() {
+                    match r {
+                        Ok(()) => self.toasts.push(tr("Small AI is ready. Press Ask to use it.").to_string(), self.theme.ok),
+                        Err(e) => self.toasts.push(e, self.theme.danger),
+                    }
+                }
+                self.local_dl = None;
+            }
+        }
+        // an answer arrived: keep it in the talk, and free the job
+        if let Some(j) = job.as_ref() {
+            if let Some(r) = j.result() {
+                match r {
+                    Ok(a) => chat.push(crate::ai::Turn { me: false, text: a, err: false }),
+                    Err(e) => chat.push(crate::ai::Turn { me: false, text: e, err: true }),
+                }
+                job = None;
+            }
+        }
+        let running = job.is_some();
+        let ready = !local_on && crate::ai::configured(&self.settings.ai_url, &self.settings.ai_key);
+        let usable = ready || (local_on && local_ready);
+        if dl_busy || running {
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        }
+        let title_text = tr("Ask AI about this scan");
+        let sub_text = if local_on {
+            tr("The small AI runs on this computer. Nothing is sent.")
+        } else {
+            tr("Your own key. Only a summary of the scan is sent, and only when you ask.")
+        };
+        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(640.0, 660.0), &theme, |ui, card| {
+            title(ui, card, title_text, Some(sub_text), &theme);
+            close = close_button(ui, card, &theme);
+            let x0 = card.left() + 28.0;
+            let w = card.width() - 56.0;
+            let body = Rect::from_min_max(Pos2::new(card.left(), card.top() + 92.0), Pos2::new(card.right(), card.bottom() - 84.0));
+            let show_small = !running && chat.is_empty();
+            let mut y = body.top();
+            if show_small {
+                // small AI on this computer: download once, no key, no internet after
+                ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("SMALL AI ON THIS COMPUTER"), bold(11.0), theme.text_faint);
+                y += 18.0;
+                let small = cfg!(feature = "localai");
+                let btn_w = 150.0;
+                let br = Rect::from_min_size(Pos2::new(x0 + w - btn_w, y), Vec2::new(btn_w, 30.0));
+                if small && !local_ready && !dl_busy {
+                    if widgets::button(ui, br, Id::new("ai-local-dl"), tr("Download (397 MB)"), None, BtnStyle::Subtle, &theme).clicked() {
+                        dl_start = true;
+                    }
+                } else if local_ready {
+                    if widgets::button(ui, br, Id::new("ai-local-del"), tr("Delete model"), None, BtnStyle::Ghost, &theme).clicked() {
+                        local_del = true;
+                    }
+                }
+                let tgl = Rect::from_center_size(Pos2::new(x0 + 22.0, y + 15.0), Vec2::new(44.0, 26.0));
+                let mut use_it = local_on;
+                if small && widgets::toggle(ui, tgl, Id::new("ai-local-on"), &mut use_it, &theme).changed() {
+                    local_use = true;
+                }
+                ui.painter().text(Pos2::new(x0 + 52.0, y + 15.0), Align2::LEFT_CENTER, tr("Use small AI on this computer"), bold(12.5), theme.text);
+                y += 38.0;
+                if dl_busy {
+                    let done = self.local_dl.as_ref().map(|d| d.bytes()).unwrap_or(0);
+                    let frac = (done as f32 / crate::localai::MODEL_SIZE as f32).clamp(0.0, 1.0);
+                    let bar = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 10.0));
+                    widgets::progress_bar(ui.painter(), bar, Some(frac), &theme, self.time, None);
+                    y += 16.0;
+                    let pct = (frac * 100.0) as u64;
+                    let msg = trf("Downloading small AI… {pct}%", &[("pct", &pct.to_string())]);
+                    y += wrapped(ui, Pos2::new(x0, y), w, &msg, font(12.0), theme.text_dim) + 4.0;
+                }
+                let note = if local_ready {
+                    tr("The small AI is on this computer. Nothing leaves it. Turn it on, then press Ask.")
+                } else if small {
+                    tr("No key. The model (Qwen3 0.6B, about 397 MB) runs on this computer. The first answer is slow and can make mistakes. Cloud AI is better.")
+                } else {
+                    tr("This version of the app has no small AI. Use a provider with a key, or Ollama on this computer.")
+                };
+                y += wrapped(ui, Pos2::new(x0, y + 2.0), w, note, font(11.5), theme.text_faint);
+            }
+            let mut y2 = y + 18.0;
+            if !ready && chat.is_empty() {
+                // the setup form scrolls when the window is short
+                if ui.rect_contains_pointer(body) {
+                    scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+                }
+                let from = y2;
+                let area = Rect::from_min_max(Pos2::new(body.left(), from), Pos2::new(body.right(), body.bottom()));
+                let max_scroll = (content_h - area.height()).max(0.0);
+                scroll = scroll.clamp(0.0, max_scroll);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                ui.set_clip_rect(area.intersect(ui.clip_rect()));
+                let mut y = from - scroll;
+                ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("PROVIDER"), bold(11.0), theme.text_faint);
+                y += 18.0;
+                let presets = [
+                    ("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+                    ("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+                    ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+                    (tr("Ollama (local)"), "http://localhost:11434/v1", "llama3.1"),
+                    // Puter's OpenAI-compatible address. The key field holds the
+                    // user's Puter auth token; usage runs on their own account.
+                    ("Puter", "https://api.puter.com/puterai/openai/v1", "gpt-5.4-nano"),
+                    // OmniRoute: one address in front of many providers, with
+                    // automatic fallback. The local gateway needs no key.
+                    (tr("OmniRoute (local)"), "http://localhost:20128/v1", "auto"),
+                    (tr("OmniRoute Cloud"), "https://cloud.omniroute.online/v1", "auto"),
+                ];
+                let bw = (w - 18.0) / 2.0;
+                for (k, (name, u, m)) in presets.iter().enumerate() {
+                    let r = Rect::from_min_size(Pos2::new(x0 + (k % 2) as f32 * (bw + 18.0), y + (k / 2) as f32 * 42.0), Vec2::new(bw, 34.0));
+                    let style = if url == *u { BtnStyle::Primary } else { BtnStyle::Subtle };
+                    if widgets::button(ui, r, Id::new(("ai-preset", k)), name, None, style, &theme).clicked() {
+                        url = u.to_string();
+                        model = m.to_string();
+                    }
+                }
+                y += 176.0;
+                let lb = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 30.0));
+                find_local = widgets::button(ui, lb, Id::new("ai-find-local"), tr("Find an AI on this computer (Ollama, LM Studio)"), None, BtnStyle::Subtle, &theme).clicked();
+                y += 40.0;
+                ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("API KEY"), bold(11.0), theme.text_faint);
+                y += 18.0;
+                {
+                    let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 36.0));
+                    let p = ui.painter();
+                    p.rect_filled(r, cr(6.0), with_alpha(theme.bg_bottom, 0.9));
+                    p.rect_stroke(r, cr(6.0), Stroke::new(1.0, theme.stroke), egui::StrokeKind::Inside);
+                    let edit = egui::TextEdit::singleline(&mut key)
+                        .id(Id::new("ai-key"))
+                        .password(true)
+                        .frame(egui::Frame::NONE)
+                        .font(font(14.0))
+                        .text_color(theme.text)
+                        .hint_text(egui::RichText::new(tr("sk-… (not needed for Ollama or OmniRoute local)")).color(theme.text_faint).font(font(14.0)))
+                        .desired_width(w - 24.0)
+                        .vertical_align(egui::Align::Center);
+                    ui.put(r.shrink2(Vec2::new(12.0, 0.0)), edit);
+                }
+                y += 50.0;
+                ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("MODEL"), bold(11.0), theme.text_faint);
+                y += 18.0;
+                widgets::text_input(ui, Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 36.0)), Id::new("ai-model"), &mut model, "gpt-4o-mini", &theme);
+                y += 50.0;
+                ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("BASE ADDRESS"), bold(11.0), theme.text_faint);
+                y += 18.0;
+                widgets::text_input(ui, Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 36.0)), Id::new("ai-url"), &mut url, "https://api.openai.com/v1", &theme);
+                y += 42.0;
+                let _ = wrapped(
+                    ui,
+                    Pos2::new(x0, y),
+                    w,
+                    tr("The key is saved in SquirrelDisk's settings file on this computer, in plain text."),
+                    font(11.5),
+                    theme.text_faint,
+                );
+                content_h = y + 40.0 - from;
+                });
+                // a thin bar: the form clearly scrolls when it is taller than the window
+                if max_scroll > 0.0 {
+                    let track = Rect::from_min_max(
+                        Pos2::new(body.right() - 9.0, body.top() + 6.0),
+                        Pos2::new(body.right() - 5.0, body.bottom() - 6.0),
+                    );
+                    let thumb_h = (track.height() * area.height() / content_h.max(1.0)).max(26.0);
+                    let ty = track.top() + (track.height() - thumb_h) * (scroll / max_scroll);
+                    let p = ui.painter();
+                    p.rect_filled(track, cr(2.0), with_alpha(theme.stroke, 0.35));
+                    p.rect_filled(
+                        Rect::from_min_size(Pos2::new(track.left(), ty), Vec2::new(track.width(), thumb_h)),
+                        cr(2.0),
+                        with_alpha(theme.text_faint, 0.8),
+                    );
+                }
+            } else {
+                // the talk: what the user asked, and what the AI said
+                if ui.rect_contains_pointer(body) {
+                    scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+                }
+                let max_scroll = (content_h - body.height()).max(0.0);
+                let shown = if running { max_scroll } else { scroll.clamp(0.0, max_scroll) };
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                    ui.set_clip_rect(body.intersect(ui.clip_rect()));
+                    let top = body.top() + 4.0 - shown;
+                    let mut y = top;
+                    if chat.is_empty() {
+                        y += wrapped(
+                            ui,
+                            Pos2::new(x0, y),
+                            w,
+                            tr("Ask about the scan you have open. The AI gets every folder and file size, like a person looking at the disk. Ask again after the first answer and it keeps the thread."),
+                            font(13.0),
+                            theme.text_dim,
+                        ) + 10.0;
+                    }
+                    for t in chat.iter() {
+                        if t.me {
+                            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("YOU"), bold(10.5), theme.accent);
+                            y += 15.0;
+                            y += wrapped(ui, Pos2::new(x0, y), w, &t.text, font(13.0), theme.text) + 12.0;
+                        } else {
+                            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("AI"), bold(10.5), theme.text_faint);
+                            y += 15.0;
+                            let col = if t.err { theme.danger } else { theme.text_dim };
+                            for raw in t.text.lines() {
+                                if let Some(rest) = marker(raw) {
+                                    let text = clean(rest);
+                                    if text.is_empty() {
+                                        y += 6.0;
+                                        continue;
+                                    }
+                                    ui.painter().circle_filled(Pos2::new(x0 + 3.0, y + 8.0), 2.0, theme.text_faint);
+                                    y += wrapped(ui, Pos2::new(x0 + 14.0, y), w - 14.0, &text, font(13.0), col) + 5.0;
+                                } else {
+                                    let text = clean(raw);
+                                    if text.is_empty() {
+                                        y += 9.0;
+                                        continue;
+                                    }
+                                    let head = raw.trim_start().starts_with('#') || text.ends_with(':');
+                                    let (f, c) = if head && !t.err { (bold(13.5), theme.text) } else { (font(13.0), col) };
+                                    y += wrapped(ui, Pos2::new(x0, y), w, &text, f, c) + 6.0;
+                                }
+                            }
+                            y += 14.0;
+                        }
+                    }
+                    if running {
+                        let secs = job.as_ref().map(|j| j.started.elapsed().as_secs_f32()).unwrap_or(0.0);
+                        let c = Pos2::new(x0 + 8.0, y + 8.0);
+                        widgets::ring(ui.painter(), c, 8.0, 2.0, ((secs * 0.6) % 1.0).max(0.05), theme.accent, with_alpha(theme.stroke, 0.4));
+                        let t = trf("Thinking: {seconds} s", &[("seconds", &format!("{secs:.0}"))]);
+                        ui.painter().text(Pos2::new(x0 + 24.0, c.y), Align2::LEFT_CENTER, t, font(12.0), theme.text_dim);
+                        y += 26.0;
+                    }
+                    content_h = y - top + 8.0;
+                });
+            }
+            // soft edge above the bottom row: long text never looks cut
+            let bg = lerp_color(theme.m3_surface_container_high, theme.surface, 0.25);
+            let fr = Rect::from_min_max(Pos2::new(body.left(), body.bottom() - 16.0), Pos2::new(body.right(), body.bottom()));
+            widgets::vgradient(ui.painter(), fr, with_alpha(bg, 0.0), bg);
+            // bottom row: question, share, AI settings, ask
+            let ask_label = if usable { tr("Ask") } else { tr("Save & ask") };
+            let aw = ui.painter().layout_no_wrap(ask_label.to_string(), bold(13.0), Color32::WHITE).size().x.clamp(48.0, 140.0) + 52.0;
+            let b = Rect::from_min_size(Pos2::new(card.right() - 28.0 - aw, card.bottom() - 56.0), Vec2::new(aw, 38.0));
+            mark("ai-ask", b);
+            go = widgets::button_ex(ui, b, Id::new("ai-ask"), ask_label, Some(Icon::Sparkle), BtnStyle::Primary, &theme, !question.trim().is_empty() && !running).clicked();
+            let gb = Rect::from_min_size(Pos2::new(b.left() - 10.0 - 100.0, b.top()), Vec2::new(100.0, 38.0));
+            open_settings = widgets::button(ui, gb, Id::new("ai-settings"), tr("Settings"), Some(Icon::Gear), BtnStyle::Ghost, &theme).clicked();
+            let sw = 92.0;
+            let shb = Rect::from_min_size(Pos2::new(gb.left() - 6.0 - sw, b.top()), Vec2::new(sw, 38.0));
+            share = widgets::button(ui, shb, Id::new("ai-share"), tr("Share"), None, BtnStyle::Ghost, &theme).clicked();
+            let qr = Rect::from_min_size(Pos2::new(x0, b.top()), Vec2::new((shb.left() - 10.0 - x0).max(100.0), 38.0));
+            let resp = widgets::text_input(ui, qr, Id::new("ai-question"), &mut question, tr("Your question…"), &theme);
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !running && !question.trim().is_empty() {
+                go = true;
+            }
+        });
+        if open_settings {
+            self.open_modal(Modal::Settings);
+            return None;
+        }
+        if dl_start {
+            let c = ctx.clone();
+            self.local_dl = Some(crate::localai::start_download(move || c.request_repaint()));
+            return Some(Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h });
+        }
+        if local_use {
+            let on = !self.settings.ai_local;
+            self.settings.ai_local = on;
+            self.settings.save();
+            if on && !crate::localai::is_downloaded() {
+                self.toasts.push(tr("Download the small AI first, then turn it on.").to_string(), self.theme.warn);
+                self.settings.ai_local = false;
+                self.settings.save();
+            }
+            return Some(Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h });
+        }
+        if local_del {
+            crate::localai::delete_model();
+            self.local_dl = None;
+            if self.settings.ai_local {
+                self.settings.ai_local = false;
+                self.settings.save();
+            }
+            self.toasts.push(tr("Small AI model deleted.").to_string(), self.theme.ok);
+            return Some(Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h });
+        }
+        if find_local {
+            match crate::ai::find_local() {
+                Some((u, m)) => {
+                    url = u;
+                    model = m;
+                }
+                None => {
+                    let msg = tr("No local AI found. Install Ollama (free), start it, then try again.").to_string();
+                    self.toasts.push(msg, self.theme.danger);
+                }
+            }
+            return Some(Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h });
+        }
+        if share {
+            self.open_modal(Modal::Share { session, pasted: String::new(), scroll: 0.0, content_h: 0.0 });
+            return None;
+        }
+        if go {
+            self.settings.ai_key = key.trim().to_string();
+            self.settings.ai_url = url.trim().to_string();
+            self.settings.ai_model = model.trim().to_string();
+            self.settings.save();
+            let context = match self.sessions.get(session) {
+                Some(s) => {
+                    let t = s.tree.read().unwrap();
+                    crate::ai::build_context(&t, s.free_space)
+                }
+                None => String::new(),
+            };
+            let (u, m, k) = (self.settings.ai_url.clone(), self.settings.ai_model.clone(), self.settings.ai_key.clone());
+            chat.push(crate::ai::Turn::me(question.trim()));
+            question.clear();
+            let turns = chat.clone();
+            let job = Arc::new(crate::ai::Job::default());
+            let j = job.clone();
+            let c2 = ctx.clone();
+            if self.settings.ai_local && crate::localai::is_downloaded() {
+                // short context for a small model: the biggest items and the last turns
+                let context = crate::localai::clip(&context, 6000);
+                let mut talk = String::new();
+                for t in turns.iter().rev().take(4).rev() {
+                    let who = if t.me { "Me" } else { "AI" };
+                    talk.push_str(&format!("{who}: {}\n", crate::localai::clip(&t.text, 500)));
+                }
+                let prompt = crate::localai::chat_prompt(
+                    crate::ai::SYSTEM,
+                    &format!("My disk scan:\n\n{context}\n\nTalk so far:\n{talk}\nAnswer the last question. Keep it short."),
+                );
+                std::thread::spawn(move || {
+                    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    j.set(crate::localai::generate(&prompt, 700, cancel, |_| {}));
+                    c2.request_repaint();
+                });
+            } else {
+                std::thread::spawn(move || {
+                    let r = crate::ai::ask_chat(&u, &m, &k, &context, &turns);
+                    j.set(r);
+                    c2.request_repaint();
+                });
+            }
+            return Some(Modal::Ai { session, question, key, url, model, job: Some(job), chat, scroll: 0.0, content_h: 0.0 });
+        }
+        if close || bd {
+            return None;
+        }
+        Some(Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h })
+    }
+
+    /// Copy the scan structure into any chatbot, then paste its answer back:
+    /// the app selects every path the answer names.
+    fn share_modal(&mut self, ctx: &egui::Context, session: usize, mut pasted: String, mut scroll: f32, mut content_h: f32) -> Option<Modal> {
+        let theme = self.theme.clone();
+        let (mut close, mut copy, mut apply) = (false, false, false);
+        let Some(s) = self.sessions.get(session) else { return None };
+        let text = {
+            let t = s.tree.read().unwrap();
+            crate::ai::export_block(&t, s.free_space)
+        };
+        let n_lines = text.lines().count();
+        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(700.0, 660.0), &theme, |ui, card| {
+            title(
+                ui,
+                card,
+                tr("Use any chatbot"),
+                Some(tr("Copy the structure, paste it into ChatGPT or any chat, then paste the answer back here.")),
+                &theme,
+            );
+            close = close_button(ui, card, &theme);
+            let x0 = card.left() + 28.0;
+            let w = card.width() - 56.0;
+            let mut y = card.top() + 92.0;
+            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("1. COPY THIS TO THE CHATBOT"), bold(11.0), theme.text_faint);
+            y += 20.0;
+            let prev = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 140.0));
+            ui.painter().rect_filled(prev, cr(8.0), with_alpha(theme.bg_bottom, 0.55));
+            ui.painter().rect_stroke(prev, cr(8.0), Stroke::new(1.0, theme.stroke), egui::StrokeKind::Inside);
+            if ui.rect_contains_pointer(prev) {
+                scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+            }
+            scroll = scroll.clamp(0.0, (content_h - prev.height()).max(0.0));
+            let clip = prev.shrink(8.0);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(clip), |ui| {
+                ui.set_clip_rect(clip.intersect(ui.clip_rect()));
+                // a clipped painter, so no line can draw over the buttons below
+                let lp = ui.painter().with_clip_rect(clip);
+                let mut ly = clip.top() - scroll;
+                for l in text.lines() {
+                    let shown = widgets::truncate(&lp, l, &font(10.0), prev.width() - 16.0);
+                    lp.text(Pos2::new(clip.left(), ly), Align2::LEFT_TOP, shown, font(10.0), theme.text_dim);
+                    ly += 13.0;
+                }
+                content_h = n_lines as f32 * 13.0 + 12.0;
+            });
+            y = prev.bottom() + 10.0;
+            copy = widgets::button(ui, Rect::from_min_size(Pos2::new(x0, y), Vec2::new(150.0, 34.0)), Id::new("share-copy"), tr("Copy the text"), None, BtnStyle::Primary, &theme).clicked();
+            let note = trf("{lines} lines. The chatbot must keep the paths as they are.", &[("lines", &n_lines)]);
+            ui.painter().text(Pos2::new(x0 + 162.0, y + 17.0), Align2::LEFT_CENTER, note, font(11.5), theme.text_faint);
+            y += 48.0;
+            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("2. PASTE THE ANSWER HERE"), bold(11.0), theme.text_faint);
+            y += 20.0;
+            let box_r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, (card.bottom() - 74.0 - y).max(60.0)));
+            ui.painter().rect_filled(box_r, cr(8.0), with_alpha(theme.bg_bottom, 0.9));
+            ui.painter().rect_stroke(box_r, cr(8.0), Stroke::new(1.0, theme.stroke), egui::StrokeKind::Inside);
+            let edit = egui::TextEdit::multiline(&mut pasted)
+                .id(Id::new("share-paste"))
+                .frame(egui::Frame::NONE)
+                .font(font(12.5))
+                .text_color(theme.text)
+                .hint_text(egui::RichText::new(tr("DELETE: C:\\Users\\me\\AppData\\Local\\Temp  old files")).color(theme.text_faint).font(font(12.5)))
+                .desired_width(box_r.width() - 20.0);
+            ui.put(box_r.shrink2(Vec2::new(10.0, 8.0)), edit);
+            let nb = Rect::from_min_size(Pos2::new(card.right() - 28.0 - 190.0, card.bottom() - 54.0), Vec2::new(190.0, 38.0));
+            mark("share-apply", nb);
+            apply = widgets::button_ex(ui, nb, Id::new("share-apply"), tr("Select these paths"), Some(Icon::Trash), BtnStyle::Primary, &theme, !pasted.trim().is_empty()).clicked();
+            let cb = Rect::from_min_size(Pos2::new(x0, card.bottom() - 54.0), Vec2::new(88.0, 38.0));
+            close |= widgets::button(ui, cb, Id::new("share-close"), tr("Close"), None, BtnStyle::Ghost, &theme).clicked();
+        });
+        if copy {
+            ctx.copy_text(text.clone());
+            self.toasts.push(tr("The structure is in the clipboard. Paste it into any chatbot.").to_string(), self.theme.ok);
+            return Some(Modal::Share { session, pasted, scroll, content_h });
+        }
+        if apply {
+            let paths = crate::ai::parse_paths(&pasted);
+            let (mut got, mut miss, mut bytes) = (0u32, 0u32, 0u64);
+            if let Some(s) = self.sessions.get_mut(session) {
+                let mut ids = Vec::new();
+                {
+                    let t = s.tree.read().unwrap();
+                    let rules = crate::safety::Rules::current();
+                    for p in &paths {
+                        match crate::ai::resolve(&t, p) {
+                            Some(id) if !rules.check(&t.path(id)).is_forbidden() && id != t.root => ids.push(id),
+                            _ => miss += 1,
+                        }
+                    }
+                }
+                for id in ids {
+                    if s.collect(id) {
+                        got += 1;
+                        let t = s.tree.read().unwrap();
+                        bytes += t.get(id).size;
+                    }
+                }
+            }
+            let msg = if got > 0 {
+                let size = fmt_size(bytes);
+                trf("{count} paths ({size}) are in the bin. Press Delete to remove them.", &[("count", &got), ("size", &size)])
+            } else {
+                tr("No path in that answer matches the scan. Copy the paths exactly as the app shows them.").to_string()
+            };
+            self.toasts.push(msg, if got > 0 { self.theme.ok } else { self.theme.warn });
+            if got > 0 && miss == 0 {
+                return None;
+            }
+            let _ = miss;
+            return Some(Modal::Share { session, pasted, scroll, content_h });
+        }
+        if close || bd {
+            return None;
+        }
+        Some(Modal::Share { session, pasted, scroll, content_h })
     }
 
     fn ssh_modal(&mut self, ctx: &egui::Context, mut host: String, mut path: String) -> Option<Modal> {
@@ -789,7 +1460,7 @@ impl App {
             }
         });
         if browse {
-            if let Some(p) = rfd::FileDialog::new().set_title(tr("Choose where to put the backup")).pick_folder() {
+            if let Some(p) = super::pick_folder(tr("Choose where to put the backup")) {
                 backup_folder = p.to_string_lossy().into_owned();
             }
         }
@@ -827,7 +1498,7 @@ impl App {
             let errs = job.errors.lock().unwrap().len();
             let freed = job.freed.load(Ordering::Relaxed);
             if freed > 0 {
-                self.sfx(Sfx::Success);
+                self.sfx(Sfx::Done);
                 let colors: Vec<Color32> = theme.wheel.iter().map(|c| Color32::from_rgb(c[0], c[1], c[2])).collect();
                 self.particles.confetti(ctx.content_rect(), &colors);
             } else if errs > 0 {

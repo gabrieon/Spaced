@@ -486,7 +486,7 @@ impl App {
                 _ if t.is_alive(a.tile.node) => node_label(&t, a.tile.node),
                 _ => String::new(),
             };
-            let text_col = if theme.dark || a.tile.nested { theme.text } else { Color32::from_rgb(0x1a, 0x12, 0x27) };
+            let text_col = if theme.dark || a.tile.nested { theme.text } else { Color32::from_rgb(0x1d, 0x1d, 0x1f) };
             let tc = with_alpha(if a.tile.nested { theme.text } else { contrast_text(fill, text_col) }, a.alpha);
             let lp = p.with_clip_rect(r.intersect(area));
             if a.tile.nested {
@@ -524,8 +524,8 @@ impl App {
 fn contrast_text(bg: Color32, dark_default: Color32) -> Color32 {
     let l = 0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32;
     if l > 150.0 {
-        Color32::from_rgb(0x1a, 0x12, 0x27)
-    } else if dark_default == Color32::from_rgb(0x1a, 0x12, 0x27) {
+        Color32::from_rgb(0x1d, 0x1d, 0x1f)
+    } else if dark_default == Color32::from_rgb(0x1d, 0x1d, 0x1f) {
         Color32::WHITE
     } else {
         dark_default

@@ -25,6 +25,24 @@ pub struct Theme {
     pub neutral: Color32,
     /// How much deeper rings get lighter (can be negative on light themes).
     pub depth_light: f32,
+    // Material 3 colour tokens, derived from the fields above (see `m3`).
+    pub m3_primary: Color32,
+    pub m3_on_primary: Color32,
+    pub m3_primary_container: Color32,
+    pub m3_on_primary_container: Color32,
+    pub m3_secondary_container: Color32,
+    pub m3_on_secondary_container: Color32,
+    pub m3_tertiary_container: Color32,
+    pub m3_on_tertiary_container: Color32,
+    pub m3_surface_container_lowest: Color32,
+    pub m3_surface_container_low: Color32,
+    pub m3_surface_container: Color32,
+    pub m3_surface_container_high: Color32,
+    pub m3_surface_container_highest: Color32,
+    pub m3_outline: Color32,
+    pub m3_outline_variant: Color32,
+    pub m3_error_container: Color32,
+    pub m3_on_error_container: Color32,
 }
 
 const fn c(r: u8, g: u8, b: u8) -> Color32 {
@@ -32,30 +50,47 @@ const fn c(r: u8, g: u8, b: u8) -> Color32 {
 }
 
 pub fn all() -> Vec<Theme> {
-    vec![
+    let v = vec![
         Theme {
-            name: "Hazelnut",
-            dark: true,
-            bg_top: c(0x2a, 0x1c, 0x3c),
-            bg_bottom: c(0x1a, 0x12, 0x27),
-            surface: c(0x36, 0x27, 0x4c),
-            surface_hi: c(0x45, 0x33, 0x60),
-            stroke: c(0x4d, 0x3b, 0x68),
-            text: c(0xf4, 0xef, 0xfa),
-            text_dim: c(0xb9, 0xac, 0xcc),
-            text_faint: c(0x7d, 0x6f, 0x93),
-            accent: c(0x8e, 0x6b, 0xff),
-            accent2: c(0xff, 0x7e, 0xc8),
-            danger: c(0xe8, 0x3a, 0x4f),
-            ok: c(0xa6, 0xe2, 0x2e),
-            warn: c(0xff, 0xb3, 0x47),
+            // Clean white surfaces, soft greys and Apple system colours.
+            name: "Snow",
+            dark: false,
+            bg_top: c(0xff, 0xff, 0xff),
+            bg_bottom: c(0xf2, 0xf2, 0xf7),
+            surface: c(0xff, 0xff, 0xff),
+            surface_hi: c(0xf5, 0xf5, 0xf7),
+            stroke: c(0xd2, 0xd2, 0xd7),
+            text: c(0x1d, 0x1d, 0x1f),
+            text_dim: c(0x6e, 0x6e, 0x73),
+            text_faint: c(0x9a, 0x9a, 0xa1),
+            accent: c(0x00, 0x71, 0xe3),
+            accent2: c(0x00, 0x7a, 0xff),
+            danger: c(0xff, 0x3b, 0x30),
+            ok: c(0x28, 0xa7, 0x45),
+            warn: c(0xff, 0x95, 0x00),
             wheel: &[
-                [0x39, 0x6b, 0xff], [0x8b, 0x4d, 0xff], [0xd9, 0x46, 0xef], [0xff, 0x4f, 0x9a], [0xff, 0x70, 0x5a],
-                [0xff, 0xb3, 0x47], [0xff, 0xe4, 0x5c], [0xb8, 0xf0, 0x4a], [0x4c, 0xe0, 0x6a], [0x2f, 0xd8, 0xc0],
-                [0x3a, 0xc8, 0xff],
+                [0x00, 0x7a, 0xff], [0x32, 0xad, 0xe6], [0x00, 0xc7, 0xbe], [0x34, 0xc7, 0x59], [0xff, 0xcc, 0x00],
+                [0xff, 0x95, 0x00], [0xff, 0x3b, 0x30], [0xff, 0x2d, 0x55], [0x64, 0xd2, 0xff],
             ],
-            neutral: c(0x6e, 0x60, 0x82),
-            depth_light: 0.03,
+            neutral: c(0xc7, 0xc7, 0xcc),
+            depth_light: -0.02,
+            m3_primary: c(0, 0, 0),
+            m3_on_primary: c(0, 0, 0),
+            m3_primary_container: c(0, 0, 0),
+            m3_on_primary_container: c(0, 0, 0),
+            m3_secondary_container: c(0, 0, 0),
+            m3_on_secondary_container: c(0, 0, 0),
+            m3_tertiary_container: c(0, 0, 0),
+            m3_on_tertiary_container: c(0, 0, 0),
+            m3_surface_container_lowest: c(0, 0, 0),
+            m3_surface_container_low: c(0, 0, 0),
+            m3_surface_container: c(0, 0, 0),
+            m3_surface_container_high: c(0, 0, 0),
+            m3_surface_container_highest: c(0, 0, 0),
+            m3_outline: c(0, 0, 0),
+            m3_outline_variant: c(0, 0, 0),
+            m3_error_container: c(0, 0, 0),
+            m3_on_error_container: c(0, 0, 0),
         },
         Theme {
             name: "Midnight Neon",
@@ -79,6 +114,23 @@ pub fn all() -> Vec<Theme> {
             ],
             neutral: c(0x4a, 0x58, 0x7a),
             depth_light: 0.03,
+            m3_primary: c(0, 0, 0),
+            m3_on_primary: c(0, 0, 0),
+            m3_primary_container: c(0, 0, 0),
+            m3_on_primary_container: c(0, 0, 0),
+            m3_secondary_container: c(0, 0, 0),
+            m3_on_secondary_container: c(0, 0, 0),
+            m3_tertiary_container: c(0, 0, 0),
+            m3_on_tertiary_container: c(0, 0, 0),
+            m3_surface_container_lowest: c(0, 0, 0),
+            m3_surface_container_low: c(0, 0, 0),
+            m3_surface_container: c(0, 0, 0),
+            m3_surface_container_high: c(0, 0, 0),
+            m3_surface_container_highest: c(0, 0, 0),
+            m3_outline: c(0, 0, 0),
+            m3_outline_variant: c(0, 0, 0),
+            m3_error_container: c(0, 0, 0),
+            m3_on_error_container: c(0, 0, 0),
         },
         Theme {
             name: "Autumn Forest",
@@ -102,6 +154,23 @@ pub fn all() -> Vec<Theme> {
             ],
             neutral: c(0x5f, 0x6b, 0x5c),
             depth_light: 0.03,
+            m3_primary: c(0, 0, 0),
+            m3_on_primary: c(0, 0, 0),
+            m3_primary_container: c(0, 0, 0),
+            m3_on_primary_container: c(0, 0, 0),
+            m3_secondary_container: c(0, 0, 0),
+            m3_on_secondary_container: c(0, 0, 0),
+            m3_tertiary_container: c(0, 0, 0),
+            m3_on_tertiary_container: c(0, 0, 0),
+            m3_surface_container_lowest: c(0, 0, 0),
+            m3_surface_container_low: c(0, 0, 0),
+            m3_surface_container: c(0, 0, 0),
+            m3_surface_container_high: c(0, 0, 0),
+            m3_surface_container_highest: c(0, 0, 0),
+            m3_outline: c(0, 0, 0),
+            m3_outline_variant: c(0, 0, 0),
+            m3_error_container: c(0, 0, 0),
+            m3_on_error_container: c(0, 0, 0),
         },
         Theme {
             name: "Dracula",
@@ -125,6 +194,23 @@ pub fn all() -> Vec<Theme> {
             ],
             neutral: c(0x62, 0x72, 0xa4),
             depth_light: 0.03,
+            m3_primary: c(0, 0, 0),
+            m3_on_primary: c(0, 0, 0),
+            m3_primary_container: c(0, 0, 0),
+            m3_on_primary_container: c(0, 0, 0),
+            m3_secondary_container: c(0, 0, 0),
+            m3_on_secondary_container: c(0, 0, 0),
+            m3_tertiary_container: c(0, 0, 0),
+            m3_on_tertiary_container: c(0, 0, 0),
+            m3_surface_container_lowest: c(0, 0, 0),
+            m3_surface_container_low: c(0, 0, 0),
+            m3_surface_container: c(0, 0, 0),
+            m3_surface_container_high: c(0, 0, 0),
+            m3_surface_container_highest: c(0, 0, 0),
+            m3_outline: c(0, 0, 0),
+            m3_outline_variant: c(0, 0, 0),
+            m3_error_container: c(0, 0, 0),
+            m3_on_error_container: c(0, 0, 0),
         },
         Theme {
             name: "Nordic",
@@ -148,6 +234,23 @@ pub fn all() -> Vec<Theme> {
             ],
             neutral: c(0x61, 0x6e, 0x88),
             depth_light: 0.03,
+            m3_primary: c(0, 0, 0),
+            m3_on_primary: c(0, 0, 0),
+            m3_primary_container: c(0, 0, 0),
+            m3_on_primary_container: c(0, 0, 0),
+            m3_secondary_container: c(0, 0, 0),
+            m3_on_secondary_container: c(0, 0, 0),
+            m3_tertiary_container: c(0, 0, 0),
+            m3_on_tertiary_container: c(0, 0, 0),
+            m3_surface_container_lowest: c(0, 0, 0),
+            m3_surface_container_low: c(0, 0, 0),
+            m3_surface_container: c(0, 0, 0),
+            m3_surface_container_high: c(0, 0, 0),
+            m3_surface_container_highest: c(0, 0, 0),
+            m3_outline: c(0, 0, 0),
+            m3_outline_variant: c(0, 0, 0),
+            m3_error_container: c(0, 0, 0),
+            m3_on_error_container: c(0, 0, 0),
         },
         Theme {
             name: "Sunset",
@@ -171,6 +274,23 @@ pub fn all() -> Vec<Theme> {
             ],
             neutral: c(0x7a, 0x55, 0x6a),
             depth_light: 0.03,
+            m3_primary: c(0, 0, 0),
+            m3_on_primary: c(0, 0, 0),
+            m3_primary_container: c(0, 0, 0),
+            m3_on_primary_container: c(0, 0, 0),
+            m3_secondary_container: c(0, 0, 0),
+            m3_on_secondary_container: c(0, 0, 0),
+            m3_tertiary_container: c(0, 0, 0),
+            m3_on_tertiary_container: c(0, 0, 0),
+            m3_surface_container_lowest: c(0, 0, 0),
+            m3_surface_container_low: c(0, 0, 0),
+            m3_surface_container: c(0, 0, 0),
+            m3_surface_container_high: c(0, 0, 0),
+            m3_surface_container_highest: c(0, 0, 0),
+            m3_outline: c(0, 0, 0),
+            m3_outline_variant: c(0, 0, 0),
+            m3_error_container: c(0, 0, 0),
+            m3_on_error_container: c(0, 0, 0),
         },
         Theme {
             name: "Paper",
@@ -194,12 +314,64 @@ pub fn all() -> Vec<Theme> {
             ],
             neutral: c(0xb8, 0xae, 0xa0),
             depth_light: -0.02,
+            m3_primary: c(0, 0, 0),
+            m3_on_primary: c(0, 0, 0),
+            m3_primary_container: c(0, 0, 0),
+            m3_on_primary_container: c(0, 0, 0),
+            m3_secondary_container: c(0, 0, 0),
+            m3_on_secondary_container: c(0, 0, 0),
+            m3_tertiary_container: c(0, 0, 0),
+            m3_on_tertiary_container: c(0, 0, 0),
+            m3_surface_container_lowest: c(0, 0, 0),
+            m3_surface_container_low: c(0, 0, 0),
+            m3_surface_container: c(0, 0, 0),
+            m3_surface_container_high: c(0, 0, 0),
+            m3_surface_container_highest: c(0, 0, 0),
+            m3_outline: c(0, 0, 0),
+            m3_outline_variant: c(0, 0, 0),
+            m3_error_container: c(0, 0, 0),
+            m3_on_error_container: c(0, 0, 0),
         },
-    ]
+    ];
+    let mut v = v;
+    for t in &mut v {
+        m3(t);
+    }
+    v
 }
+
+/// Derives the Material 3 tokens from a theme's own colours, so every named
+/// theme (and any theme added later) gets the same M3 roles: filled buttons
+/// use `primary`, tonal buttons use `secondary_container`, selected cards
+/// use `primary_container`, and layered surfaces step up through the
+/// `surface_container` tones.
+fn m3(t: &mut Theme) {
+    let lum = |x: Color32| (0.2126 * x.r() as f32 + 0.7152 * x.g() as f32 + 0.0722 * x.b() as f32) / 255.0;
+    let on = |bg: Color32| if lum(bg) > 0.55 { c(0x21, 0x16, 0x33) } else { Color32::WHITE };
+    t.m3_primary = if t.dark { lighten(t.accent, 0.06) } else { lighten(t.accent, -0.10) };
+    t.m3_on_primary = on(t.m3_primary);
+    t.m3_primary_container = lighten(lerp_color(t.surface, t.accent, 0.45), if t.dark { -0.04 } else { 0.10 });
+    t.m3_on_primary_container = if t.dark { t.text } else { c(0x2b, 0x1a, 0x0e) };
+    t.m3_secondary_container = lighten(lerp_color(t.surface_hi, t.accent2, 0.30), if t.dark { -0.02 } else { 0.06 });
+    t.m3_on_secondary_container = if t.dark { t.text } else { c(0x33, 0x22, 0x14) };
+    t.m3_tertiary_container = lighten(lerp_color(t.surface, t.accent2, 0.38), if t.dark { -0.03 } else { 0.08 });
+    t.m3_on_tertiary_container = t.m3_on_secondary_container;
+    t.m3_surface_container_lowest = if t.dark { lighten(t.bg_bottom, -0.015) } else { Color32::WHITE };
+    t.m3_surface_container_low = lerp_color(t.bg_bottom, t.surface, 0.45);
+    t.m3_surface_container = t.surface;
+    t.m3_surface_container_high = t.surface_hi;
+    t.m3_surface_container_highest = lighten(t.surface_hi, if t.dark { 0.05 } else { -0.035 });
+    t.m3_outline = if t.dark { lighten(t.stroke, 0.10) } else { lighten(t.stroke, -0.12) };
+    t.m3_outline_variant = lerp_color(t.stroke, t.bg_bottom, 0.45);
+    t.m3_error_container = lighten(lerp_color(t.surface, t.danger, 0.38), if t.dark { -0.03 } else { 0.10 });
+    t.m3_on_error_container = if t.dark { t.text } else { c(0x3d, 0x0a, 0x12) };
+}
+
 
 pub fn by_name(name: &str) -> Theme {
     let v = all();
+    // the old purple default is gone: saved settings fall back to the white theme
+    let name = if name == "Hazelnut" { "Snow" } else { name };
     v.iter().find(|t| t.name == name).cloned().unwrap_or_else(|| v[0].clone())
 }
 

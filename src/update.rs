@@ -245,8 +245,14 @@ impl Updater {
                     ctx.request_repaint();
                 }
                 drop(f);
-                if std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0) < 1_000_000 {
+                let got = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+                let want = total.load(Ordering::Relaxed);
+                if got < 1_000_000 {
                     return Err("downloaded file looks broken".into());
+                }
+                // A short or padded download must never replace the app.
+                if want > 0 && got != want {
+                    return Err(format!("download stopped early: {got} of {want} bytes"));
                 }
                 #[cfg(unix)]
                 {

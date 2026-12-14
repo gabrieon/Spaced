@@ -103,7 +103,7 @@ pub fn button(ui: &mut Ui, rect: Rect, id: Id, label: &str, icon: Option<Icon>, 
 
 #[allow(clippy::too_many_arguments)]
 pub fn button_ex(ui: &mut Ui, rect: Rect, id: Id, label: &str, icon: Option<Icon>, style: BtnStyle, theme: &Theme, enabled: bool) -> Response {
-    button_shaped(ui, rect, id, label, icon, style, theme, enabled, cr(7.0))
+    button_shaped(ui, rect, id, label, icon, style, theme, enabled, cr(999.0))
 }
 
 /// [`button_ex`] with custom corners (e.g. square top corners for a ribbon).
@@ -118,12 +118,14 @@ pub fn button_shaped(ui: &mut Ui, rect: Rect, id: Id, label: &str, icon: Option<
         ctx.set_cursor_icon(CursorIcon::PointingHand);
     }
     let painter = ui.painter();
-    let r = rect.shrink(p * 0.6);
+    let r = rect.shrink(p * 0.3);
+    let radius = if radius.nw >= 255 { cr(rect.height() / 2.0) } else { radius };
+    let _ = radius;
     let (fill, text) = match style {
-        BtnStyle::Primary => (lerp_color(theme.accent, lighten(theme.accent, 0.08), h), Color32::WHITE),
+        BtnStyle::Primary => (lerp_color(theme.m3_primary, lighten(theme.m3_primary, 0.07), h), theme.m3_on_primary),
         BtnStyle::Danger => (lerp_color(theme.danger, lighten(theme.danger, 0.08), h), Color32::WHITE),
-        BtnStyle::Ghost => (lerp_color(with_alpha(theme.surface, 0.0), theme.surface_hi, h), theme.text),
-        BtnStyle::Subtle => (lerp_color(theme.surface, theme.surface_hi, h), theme.text),
+        BtnStyle::Ghost => (lerp_color(with_alpha(theme.m3_primary, 0.0), with_alpha(theme.m3_primary, 0.10), h), theme.m3_primary),
+        BtnStyle::Subtle => (lerp_color(theme.m3_secondary_container, lighten(theme.m3_secondary_container, 0.06), h), theme.m3_on_secondary_container),
     };
     let (fill, text) = if enabled { (fill, text) } else { (with_alpha(theme.surface, 0.6), theme.text_faint) };
     if matches!(style, BtnStyle::Primary | BtnStyle::Danger) && enabled {
@@ -132,8 +134,14 @@ pub fn button_shaped(ui: &mut Ui, rect: Rect, id: Id, label: &str, icon: Option<
         painter.add(s.as_shape(r, radius));
     }
     painter.rect_filled(r, radius, fill);
-    if matches!(style, BtnStyle::Subtle | BtnStyle::Ghost) {
-        painter.rect_stroke(r, radius, Stroke::new(1.0, with_alpha(theme.stroke, 0.6 + 0.4 * h)), StrokeKind::Inside);
+    // Material state layer: a translucent tint on hover or press.
+    let state_a = (0.08 * h + 0.12 * p).min(0.20) * if enabled { 1.0 } else { 0.0 };
+    if state_a > 0.001 {
+        let tint = if matches!(style, BtnStyle::Primary) { theme.m3_on_primary } else { theme.m3_primary };
+        painter.rect_filled(r, radius, with_alpha(tint, state_a));
+    }
+    if matches!(style, BtnStyle::Ghost) {
+        painter.rect_stroke(r, radius, Stroke::new(1.0, lerp_color(theme.m3_outline_variant, theme.m3_outline, h)), StrokeKind::Inside);
     }
     let icon_w = if icon.is_some() { 16.0 + if label.is_empty() { 0.0 } else { 6.0 } } else { 0.0 };
     // Fit long (translated) labels: shrink the font a little, then truncate.
@@ -169,7 +177,10 @@ pub fn icon_button(ui: &mut Ui, rect: Rect, id: Id, icon: Icon, theme: &Theme, e
     let painter = ui.painter();
     let c = rect.center();
     let rad = rect.width().min(rect.height()) / 2.0;
-    painter.rect_filled(rect, cr(7.0), with_alpha(theme.surface_hi, 0.9 * h));
+    // Material icon button: a circular state layer under the icon.
+    if h > 0.001 && enabled {
+        painter.rect_filled(rect, cr(999.0), with_alpha(theme.m3_surface_container_high, 0.9 * h));
+    }
     let col = if enabled { lerp_color(theme.text_dim, theme.text, h) } else { theme.text_faint };
     draw_icon(painter, icon, Rect::from_center_size(c, Vec2::splat(rad * 1.05)), col);
     resp
@@ -186,18 +197,28 @@ pub fn toggle(ui: &mut Ui, rect: Rect, id: Id, value: &mut bool, theme: &Theme) 
     }
     let t = ui.ctx().animate_bool_with_time(id, *value, 0.16);
     let painter = ui.painter();
-    let track = Rect::from_center_size(rect.center(), Vec2::new(40.0, 22.0));
-    painter.rect_filled(track, cr(11.0), lerp_color(theme.surface_hi, theme.accent, t));
-    let x = track.left() + 11.0 + t * 18.0;
+    // Material 3 switch: 52x32 track, outline when off, a handle that
+    // shrinks as it slides across, with a check mark when on.
+    let track = Rect::from_center_size(rect.center(), Vec2::new(52.0, 32.0));
+    let on = t > 0.5;
+    let fill = lerp_color(theme.m3_surface_container_highest, theme.m3_primary, t);
+    painter.rect_filled(track, cr(16.0), fill);
+    painter.rect_stroke(track, cr(16.0), Stroke::new(2.0, lerp_color(theme.m3_outline, theme.m3_primary, t)), StrokeKind::Inside);
+    let x = track.left() + 16.0 + t * (track.width() - 32.0);
+    let hr = 12.0 - 4.0 * t;
     let knob = Pos2::new(x, track.center().y);
-    painter.circle_filled(knob + Vec2::new(0.0, 1.0), 8.5, with_alpha(Color32::BLACK, 0.25));
-    painter.circle_filled(knob, 8.5, Color32::WHITE);
+    painter.circle_filled(knob, hr, lerp_color(theme.m3_outline, theme.m3_on_primary, t));
+    if on {
+        draw_icon(painter, Icon::Check, Rect::from_center_size(knob, Vec2::splat(hr * 1.2)), theme.m3_primary);
+    } else if t < 0.5 {
+        draw_icon(painter, Icon::Close, Rect::from_center_size(knob, Vec2::splat(hr * 1.1)), theme.m3_surface_container_low);
+    }
     resp
 }
 
 pub fn progress_bar(painter: &Painter, rect: Rect, frac: Option<f32>, theme: &Theme, time: f64, color: Option<Color32>) {
     let radius = rect.height() / 2.0;
-    painter.rect_filled(rect, cr(radius), with_alpha(theme.bg_bottom, 0.7));
+    painter.rect_filled(rect, cr(radius), theme.m3_surface_container_highest);
     let (a, b) = match color {
         Some(c) => (c, lighten(c, 0.08)),
         None => (theme.accent, theme.accent2),
@@ -260,8 +281,16 @@ pub fn text_input(ui: &mut Ui, rect: Rect, id: Id, value: &mut String, hint: &st
     let t = ui.ctx().animate_bool_with_time(id.with("f"), focused, 0.15);
     {
         let painter = ui.painter();
-        painter.rect_filled(rect, cr(6.0), lerp_color(with_alpha(theme.bg_bottom, 0.6), with_alpha(theme.bg_bottom, 0.9), t));
-        painter.rect_stroke(rect, cr(6.0), Stroke::new(1.0, lerp_color(theme.stroke, theme.accent, t)), StrokeKind::Inside);
+        // Material filled text field: surface_container_highest fill, only
+        // the bottom corners rounded, a bottom indicator line that grows
+        // to the primary colour and 2pt when focused.
+        let rad = egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
+        painter.rect_filled(rect, rad, lerp_color(theme.m3_surface_container_highest, theme.m3_surface_container_high, t));
+        let line_y = rect.bottom() - 1.0;
+        painter.line_segment([Pos2::new(rect.left(), line_y), Pos2::new(rect.right(), line_y)], Stroke::new(1.0, theme.m3_outline));
+        if t > 0.01 {
+            painter.line_segment([Pos2::new(rect.left(), line_y), Pos2::new(rect.right(), line_y)], Stroke::new(1.0 + t, lerp_color(theme.m3_outline, theme.m3_primary, t)));
+        }
     }
     let inner = rect.shrink2(Vec2::new(12.0, 0.0));
     let edit = egui::TextEdit::singleline(value)
@@ -284,11 +313,11 @@ pub fn choice_card(ui: &mut Ui, rect: Rect, id: Id, selected: bool, title: &str,
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     let painter = ui.painter();
-    let fill = lerp_color(lerp_color(theme.surface, theme.surface_hi, h), with_alpha(theme.accent, 0.22), s);
-    painter.rect_filled(rect, cr(8.0), fill);
-    painter.rect_stroke(rect, cr(8.0), Stroke::new(1.0, lerp_color(theme.stroke, theme.accent, s)), StrokeKind::Inside);
+    let fill = lerp_color(lerp_color(theme.m3_surface_container, theme.m3_surface_container_high, h), theme.m3_primary_container, s);
+    painter.rect_filled(rect, cr(12.0), fill);
+    painter.rect_stroke(rect, cr(12.0), Stroke::new(1.0, lerp_color(theme.m3_outline_variant, theme.m3_primary, s)), StrokeKind::Inside);
     let alpha = if enabled { 1.0 } else { 0.45 };
-    let ic = Rect::from_center_size(Pos2::new(rect.left() + 26.0, rect.center().y), Vec2::splat(20.0));
+    let ic = Rect::from_center_size(Pos2::new(rect.left() + 28.0, rect.center().y), Vec2::splat(20.0));
     draw_icon(painter, icon, ic, with_alpha(lerp_color(theme.text_dim, theme.accent, s), alpha));
     // keep clear of the radio dot on the right (long translations)
     let room = rect.width() - 48.0 - 36.0;
@@ -314,9 +343,11 @@ pub fn checkbox(ui: &mut Ui, rect: Rect, id: Id, value: &mut bool, label: &str, 
     let t = ui.ctx().animate_bool_with_time(id, *value, 0.12);
     let painter = ui.painter();
     let b = Rect::from_center_size(Pos2::new(rect.left() + 10.0, rect.center().y), Vec2::splat(18.0));
-    painter.rect_filled(b, cr(5.0), lerp_color(theme.surface_hi, theme.warn, t));
+    // Material checkbox: primary when checked, outline when not.
+    painter.rect_filled(b, cr(2.0), lerp_color(with_alpha(theme.m3_primary, 0.0), theme.m3_primary, t));
+    painter.rect_stroke(b, cr(2.0), Stroke::new(2.0, lerp_color(theme.m3_outline, theme.m3_primary, t)), StrokeKind::Inside);
     if t > 0.05 {
-        draw_icon(painter, Icon::Check, b.shrink(3.0), with_alpha(theme.bg_bottom, t));
+        draw_icon(painter, Icon::Check, b.shrink(3.0), with_alpha(theme.m3_on_primary, t));
     }
     painter.text(Pos2::new(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, label, font(13.0), theme.text);
     resp
@@ -337,7 +368,7 @@ pub fn stepper(ui: &mut Ui, rect: Rect, id: Id, value: &mut usize, min: usize, m
         }
     }
     let painter = ui.painter();
-    painter.rect_filled(track, cr(2.0), theme.surface_hi);
+    painter.rect_filled(track, cr(2.0), theme.m3_surface_container_highest);
     let steps = max - min;
     for i in 0..=steps {
         let x = track.left() + track.width() * i as f32 / steps as f32;
@@ -346,9 +377,9 @@ pub fn stepper(ui: &mut Ui, rect: Rect, id: Id, value: &mut usize, min: usize, m
     let f = (*value - min) as f32 / steps as f32;
     let target = track.left() + track.width() * f;
     let x = ui.ctx().animate_value_with_time(id.with("x"), target, 0.12);
-    painter.rect_filled(Rect::from_min_max(track.left_top(), Pos2::new(x, track.bottom())), cr(2.0), theme.accent);
-    painter.circle_filled(Pos2::new(x, track.center().y), 9.0, Color32::WHITE);
-    painter.circle_filled(Pos2::new(x, track.center().y), 4.0, theme.accent);
+    painter.rect_filled(Rect::from_min_max(track.left_top(), Pos2::new(x, track.bottom())), cr(2.0), theme.m3_primary);
+    painter.circle_filled(Pos2::new(x, track.center().y), 10.0, theme.m3_primary);
+    painter.circle_filled(Pos2::new(x, track.center().y), 4.0, theme.m3_on_primary);
     resp
 }
 
@@ -406,6 +437,8 @@ pub enum Icon {
     Play,
     /// Chevron pointing down.
     Expand,
+    /// Four-point star: the AI assistant.
+    Sparkle,
 }
 
 pub fn draw_icon(p: &Painter, icon: Icon, r: Rect, c: Color32) {
@@ -548,6 +581,13 @@ pub fn draw_icon(p: &Painter, icon: Icon, r: Rect, c: Color32) {
         }
         Icon::Expand => {
             p.line(vec![at(-0.55, -0.25), at(0.0, 0.3), at(0.55, -0.25)], st);
+        }
+        Icon::Sparkle => {
+            p.add(Shape::convex_polygon(
+                vec![at(0.0, -0.95), at(0.24, -0.24), at(0.95, 0.0), at(0.24, 0.24), at(0.0, 0.95), at(-0.24, 0.24), at(-0.95, 0.0), at(-0.24, -0.24)],
+                c,
+                Stroke::NONE,
+            ));
         }
         Icon::Acorn => acorn(p, ctr, s, c, None),
     }

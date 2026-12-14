@@ -87,6 +87,7 @@ pub fn start(items: Vec<Item>, mode: Mode, source: Source, root_path: String) ->
 /// Moves a file or folder to the Trash, silently. On macOS the Finder way
 /// (the crate's default) plays the trash sound for every single item and
 /// may ask for permission to control Finder; the system call does neither.
+#[cfg(not(target_os = "android"))]
 pub fn to_trash(path: &str) -> Result<(), String> {
     #[allow(unused_mut)]
     let mut ctx = trash::TrashContext::default();
@@ -96,6 +97,12 @@ pub fn to_trash(path: &str) -> Result<(), String> {
         ctx.set_delete_method(DeleteMethod::NsFileManager);
     }
     ctx.delete(path).map_err(|e| e.to_string())
+}
+
+/// Android has no Trash folder. Refuse instead of deleting for good.
+#[cfg(target_os = "android")]
+pub fn to_trash(_path: &str) -> Result<(), String> {
+    Err("Android has no Trash. Choose Permanent instead.".into())
 }
 
 fn timestamp() -> String {
@@ -220,6 +227,7 @@ fn run(items: &[Item], mode: &Mode, source: &Source, root: &str, p: &DeleteProgr
             Ok(()) => {
                 p.freed.fetch_add(item.size, Ordering::Relaxed);
                 p.completed.lock().unwrap().push(item.node);
+                log_deleted(mode, &item.path, item.size);
             }
             Err(e) => {
                 p.err(format!("{}: {e}", item.path));
@@ -248,6 +256,24 @@ fn simulate(items: &[Item], mode: &Mode, p: &DeleteProgress) {
         p.freed.fetch_add(item.size, Ordering::Relaxed);
         p.completed.lock().unwrap().push(item.node);
         p.done_items.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Appends one line per removed item to `deleted.log` next to the settings,
+/// so the user can look up later what a clean-up took.
+fn log_deleted(mode: &Mode, path: &str, size: u64) {
+    use std::io::Write as _;
+    let Some(dir) = crate::settings::config_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let mode = match mode {
+        Mode::Trash => "trash",
+        Mode::Permanent => "permanent",
+        Mode::SecureErase => "erase",
+        Mode::BackupFolder(_) => "backup-folder",
+        Mode::BackupRclone(_) => "backup-remote",
+    };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("deleted.log")) {
+        let _ = writeln!(f, "{} {mode} {size} {path}", timestamp());
     }
 }
 

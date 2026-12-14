@@ -74,11 +74,24 @@ impl App {
         self.top_bar(ui, bar, si);
 
         let body = Rect::from_min_max(Pos2::new(screen.left(), bar.bottom() + 4.0), screen.max);
-        let panel_w = (body.width() * 0.36).clamp(300.0, 440.0);
-        let banner = Rect::from_min_max(Pos2::new(body.right() - panel_w - 16.0, body.bottom() - 16.0 - 52.0), Pos2::new(body.right() - 16.0, body.bottom() - 16.0));
-        let panel = Rect::from_min_max(Pos2::new(body.right() - panel_w - 16.0, body.top() + 6.0), Pos2::new(body.right() - 16.0, banner.top() - 10.0));
-        let chart = Rect::from_min_max(Pos2::new(body.left() + 8.0, body.top()), Pos2::new(panel.left() - 8.0, body.bottom() - 76.0));
-        let collector = Rect::from_min_size(Pos2::new(body.left() + 20.0, body.bottom() - 70.0), Vec2::new((chart.width() - 24.0).min(460.0), 54.0));
+        // Phone-sized screen: one column (chart, then the list, then Delete).
+        // Wider screens keep the desktop layout: chart left, list right.
+        let narrow = screen.width() < 720.0;
+        let (chart, panel, collector) = if narrow {
+            let chart = Rect::from_min_max(
+                Pos2::new(body.left() + 6.0, body.top()),
+                Pos2::new(body.right() - 6.0, body.top() + (body.height() * 0.42).min(420.0)),
+            );
+            let collector = Rect::from_min_size(Pos2::new(body.left() + 10.0, chart.bottom() + 4.0), Vec2::new(body.width() - 20.0, 54.0));
+            let panel = Rect::from_min_max(Pos2::new(body.left() + 6.0, collector.bottom() + 6.0), Pos2::new(body.right() - 6.0, body.bottom() - 6.0));
+            (chart, panel, collector)
+        } else {
+            let panel_w = (body.width() * 0.36).clamp(300.0, 440.0);
+            let panel = Rect::from_min_max(Pos2::new(body.right() - panel_w - 16.0, body.top() + 6.0), Pos2::new(body.right() - 16.0, body.bottom() - 16.0));
+            let chart = Rect::from_min_max(Pos2::new(body.left() + 8.0, body.top()), Pos2::new(panel.left() - 8.0, body.bottom() - 76.0));
+            let collector = Rect::from_min_size(Pos2::new(body.left() + 20.0, body.bottom() - 70.0), Vec2::new((chart.width() - 24.0).min(460.0), 54.0));
+            (chart, panel, collector)
+        };
 
         if self.settings.chart_style == "treemap" {
             self.treemap_ui(ui, chart, panel, si);
@@ -86,7 +99,6 @@ impl App {
             self.chart_ui(ui, chart, panel, si);
         }
         self.panel_ui(ui, panel, si);
-        self.sponsor_banner(ui, banner, "panel");
         self.collector_ui(ui, collector, si);
 
         // Linux: follow the view with inotify watches
@@ -141,12 +153,21 @@ impl App {
         };
         let f_link = font(13.0);
         let f_last = bold(13.0);
-        let right_limit = bar.right() - 90.0;
+        // Reserve the room the right-hand buttons need, so the crumbs stop
+        // before them on every window width.
+        let ai_label = tr("Ask AI");
+        let aw = ui.painter().layout_no_wrap(ai_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
+        let adv_label = tr("Advice");
+        let adv_w = ui.painter().layout_no_wrap(adv_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
+        let ai_left = bar.right() - 76.0 - aw;
+        let adv_left = ai_left - 8.0 - adv_w;
+        let show_advice = adv_left - x >= 140.0;
+        let right_limit = if show_advice { adv_left - 10.0 } else { ai_left - 8.0 };
         let mut shown = crumbs.clone();
         let widths = |v: &Vec<(String, Option<View>)>, p: &egui::Painter| -> f32 {
             v.iter().map(|(n, _)| p.layout_no_wrap(n.clone(), bold(13.0), Color32::WHITE).size().x.min(200.0) + 30.0).sum()
         };
-        while shown.len() > 3 && x + widths(&shown, ui.painter()) > right_limit {
+        while shown.len() > 2 && x + widths(&shown, ui.painter()) > right_limit {
             if shown[1].0 == "\u{2026}" {
                 shown.remove(2);
             } else {
@@ -157,7 +178,8 @@ impl App {
         for (k, (name, target)) in shown.into_iter().enumerate() {
             let last = k + 1 == n;
             let fnt = if last { f_last.clone() } else { f_link.clone() };
-            let label = widgets::truncate(ui.painter(), &name, &fnt, 200.0);
+            let room = if last { (right_limit - x - 14.0).max(40.0) } else { 200.0 };
+            let label = widgets::truncate(ui.painter(), &name, &fnt, room.min(200.0));
             let tw = ui.painter().layout_no_wrap(label.clone(), fnt.clone(), Color32::WHITE).size().x;
             let r = Rect::from_min_size(Pos2::new(x, cy - 11.0), Vec2::new(tw + 12.0, 22.0));
             let id = Id::new(("crumb", k));
@@ -205,6 +227,29 @@ impl App {
                 let t = self.sessions[si].target.clone();
                 self.start_session(t);
             }
+        }
+        // built-in advice (offline), then the AI (with the user's own key)
+        let ar = Rect::from_min_size(Pos2::new(ai_left, cy - 14.0), Vec2::new(aw, 28.0));
+        if show_advice {
+            let adv = Rect::from_min_size(Pos2::new(adv_left, cy - 14.0), Vec2::new(adv_w, 28.0));
+            self.mark("advice", adv);
+            if widgets::button_ex(ui, adv, Id::new("advice"), adv_label, Some(Icon::Shield), BtnStyle::Subtle, &theme, true).clicked() {
+                self.open_modal(Modal::Advice { session: si, scroll: 0.0, content_h: 0.0 });
+            }
+        }
+        self.mark("ask-ai", ar);
+        if widgets::button_ex(ui, ar, Id::new("ask-ai"), ai_label, Some(Icon::Sparkle), BtnStyle::Subtle, &theme, true).clicked() {
+            self.open_modal(Modal::Ai {
+                session: si,
+                question: crate::ai::DEFAULT_QUESTION.to_string(),
+                key: self.settings.ai_key.clone(),
+                url: self.settings.ai_url.clone(),
+                model: self.settings.ai_model.clone(),
+                job: None,
+                chat: Vec::new(),
+                scroll: 0.0,
+                content_h: 0.0,
+            });
         }
     }
 
@@ -542,10 +587,14 @@ impl App {
             return;
         }
         let mut kids = t.sorted_children(pv.node);
+        if s.list_sort == 1 {
+            kids.sort_by_cached_key(|c| t.get(*c).name.to_lowercase());
+        }
         if pv.skip > 0 {
             kids = kids.split_off(pv.skip.min(kids.len()));
         }
         let total = sunburst::view_size(&t, pv).max(1);
+        let mut new_sort: Option<u8> = None;
         let title = if pv.node == t.root && pv.skip == 0 { s.title.clone() } else { view_label(&t, pv) };
         let files = t.get(pv.node).files;
         let inner = panel.shrink2(Vec2::new(18.0, 16.0));
@@ -561,7 +610,14 @@ impl App {
         // live counts change fast: keep them compact until the scan is done
         let count = |n: u64| if s.is_scanning() { crate::tree::fmt_count_compact(n) } else { fmt_count(n) };
         let sub = trf("{files} files · {items} items", &[("files", &count(files as u64)), ("items", &count(kids.len() as u64))]);
+        let sub = widgets::truncate(&p, &sub, &font(12.0), inner.width() - 78.0);
         p.text(inner.left_top() + Vec2::new(0.0, 32.0), Align2::LEFT_TOP, sub, font(12.0), theme.text_faint);
+        // order of the list: biggest first, or by name
+        let sb = Rect::from_min_size(Pos2::new(inner.right() - 68.0, inner.top() + 28.0), Vec2::new(68.0, 22.0));
+        let sort_label = if s.list_sort == 1 { tr("A–Z") } else { tr("Size") };
+        if widgets::button(ui, sb, Id::new(("list-sort", si)), sort_label, None, BtnStyle::Ghost, &theme).clicked() {
+            new_sort = Some(if s.list_sort == 1 { 0 } else { 1 });
+        }
 
         // hidden space: say what it is
         let mut note_h = 0.0;
@@ -625,6 +681,12 @@ impl App {
             let p = ui.painter();
             if h > 0.0 {
                 p.rect_filled(rr, cr(8.0), with_alpha(theme.surface_hi, h));
+            }
+            // a thin bar shows the share of the folder each row takes
+            let share = (r.size as f32 / total as f32).clamp(0.0, 1.0);
+            if share > 0.01 {
+                let bw = (rr.width() - 24.0) * share;
+                p.rect_filled(Rect::from_min_size(Pos2::new(rr.left() + 8.0, rr.bottom() - 2.0), Vec2::new(bw, 2.0)), cr(1.0), with_alpha(r.color, 0.4));
             }
             let dot = Pos2::new(rr.left() + 16.0, rr.center().y - 1.0);
             match r.kind {
@@ -702,6 +764,9 @@ impl App {
         }
 
         let s = &mut self.sessions[si];
+        if let Some(v) = new_sort {
+            s.list_sort = v;
+        }
         s.list_hover = new_hover;
         if let Some((node, kind, how)) = action {
             match (how, kind) {
@@ -762,11 +827,33 @@ impl App {
             p.text(Pos2::new(tx, r.center().y + 11.0), Align2::LEFT_CENTER, if count == 1 { tr("collected · 1 item").to_string() } else { trf("collected · {count} items", &[("count", &count)]) }, font(11.5), theme.text_dim);
         }
         let btn = Rect::from_min_size(Pos2::new(r.right() - 112.0, r.center().y - 16.0), Vec2::new(100.0, 32.0));
-        let del = widgets::button_ex(ui, btn, id.with("del"), tr("Delete"), Some(Icon::Trash), BtnStyle::Danger, &theme, count > 0 && !deleting);
+        let undo: Option<Vec<u32>> = if count == 0 {
+            self.collector_undo
+                .as_ref()
+                .filter(|(u, v, t)| *u == si && !v.is_empty() && t.elapsed() < std::time::Duration::from_secs(12))
+                .map(|(_, v, _)| v.clone())
+        } else {
+            None
+        };
+        let mut undo_now = false;
+        if undo.is_some() {
+            undo_now = widgets::button(ui, btn, id.with("undo"), tr("Undo clear"), Some(Icon::Back), BtnStyle::Subtle, &theme).clicked();
+        } else {
+            let del = widgets::button_ex(ui, btn, id.with("del"), tr("Delete"), Some(Icon::Trash), BtnStyle::Danger, &theme, count > 0 && !deleting);
+            if del.clicked() {
+                self.open_delete_confirm(si);
+            }
+        }
         self.mark("delete", btn);
         self.mark("bin", r);
-        if del.clicked() {
-            self.open_delete_confirm(si);
+        if undo_now {
+            if let Some(items) = undo {
+                if let Some(s) = self.sessions.get_mut(si) {
+                    s.collector = items;
+                }
+            }
+            self.collector_undo = None;
+            self.sfx(Sfx::Plop);
         }
         if resp.clicked() && count > 0 {
             self.bin_open = !self.bin_open;
@@ -787,7 +874,18 @@ impl App {
             s.collector.iter().filter(|n| t.is_alive(**n)).map(|n| (*n, node_label(&t, *n), t.get(*n).size, t.path(*n))).collect()
         };
         let row_h = 40.0;
-        let h = (items.len().min(8) as f32) * row_h + 52.0;
+        let head_h = 44.0;
+        let foot = 8.0;
+        let count = items.len();
+        let head = if count == 1 {
+            tr("Collected for deletion · 1 item").to_string()
+        } else {
+            trf("Collected for deletion · {count} items", &[("count", &count)])
+        };
+        // Every collected item is in the list: it scrolls when there are many.
+        let max_h = (anchor.top() - 30.0).max(180.0);
+        let list_h = ((count as f32) * row_h).min(max_h - head_h - foot).max(row_h);
+        let h = head_h + list_h + foot;
         let rect = Rect::from_min_size(Pos2::new(anchor.left(), anchor.top() - h - 10.0), Vec2::new(anchor.width(), h));
         let mut remove = None;
         let mut close = false;
@@ -797,34 +895,46 @@ impl App {
             widgets::shadow(p, resp_rect, 16.0, 1.0, &theme);
             p.rect_filled(resp_rect, cr(16.0), theme.surface_hi);
             p.rect_stroke(resp_rect, cr(16.0), Stroke::new(1.0, theme.stroke), egui::StrokeKind::Inside);
-            p.text(resp_rect.left_top() + Vec2::new(16.0, 18.0), Align2::LEFT_CENTER, tr("Collected for deletion"), bold(13.0), theme.text);
-            let clear = Rect::from_min_size(Pos2::new(resp_rect.right() - 86.0, resp_rect.top() + 6.0), Vec2::new(74.0, 24.0));
+            p.text(resp_rect.left_top() + Vec2::new(16.0, 20.0), Align2::LEFT_CENTER, head, bold(13.0), theme.text);
+            let clear = Rect::from_min_size(Pos2::new(resp_rect.right() - 86.0, resp_rect.top() + 8.0), Vec2::new(74.0, 24.0));
             if widgets::button(ui, clear, Id::new("clear-bin"), tr("Clear"), None, BtnStyle::Ghost, &theme).clicked() {
                 close = true;
             }
-            for (k, (node, label, size, path)) in items.iter().take(8).enumerate() {
-                let rr = Rect::from_min_size(Pos2::new(resp_rect.left() + 8.0, resp_rect.top() + 40.0 + k as f32 * row_h), Vec2::new(resp_rect.width() - 16.0, row_h - 4.0));
-                let id = Id::new(("bin-row", *node));
-                let resp = ui.interact(rr, id, Sense::hover());
-                let hh = ui.ctx().animate_bool_with_time(id, resp.hovered(), 0.1);
-                let p = ui.painter();
-                p.rect_filled(rr, cr(10.0), with_alpha(theme.surface, hh));
-                let lw = rr.width() - 140.0;
-                p.text(Pos2::new(rr.left() + 12.0, rr.top() + 12.0), Align2::LEFT_CENTER, widgets::truncate(p, label, &bold(12.5), lw), bold(12.5), theme.text);
-                p.text(Pos2::new(rr.left() + 12.0, rr.top() + 27.0), Align2::LEFT_CENTER, widgets::truncate(p, path, &font(10.5), lw), font(10.5), theme.text_faint);
-                p.text(Pos2::new(rr.right() - 44.0, rr.center().y), Align2::RIGHT_CENTER, fmt_size(*size), bold(12.5), theme.text_dim);
-                let x = Rect::from_center_size(Pos2::new(rr.right() - 20.0, rr.center().y), Vec2::splat(24.0));
-                if widgets::icon_button(ui, x, id.with("x"), Icon::Close, &theme, true).clicked() {
-                    remove = Some(*node);
-                }
-            }
+            let list = Rect::from_min_max(
+                Pos2::new(resp_rect.left() + 8.0, resp_rect.top() + head_h),
+                Pos2::new(resp_rect.right() - 8.0, resp_rect.bottom() - foot),
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+                ui.set_clip_rect(list);
+                egui::ScrollArea::vertical().id_salt(("bin-scroll", si)).max_height(list.height()).auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_width(list.width());
+                    for (node, label, size, path) in items.iter() {
+                        let (rr, resp) = ui.allocate_exact_size(Vec2::new(list.width(), row_h - 4.0), Sense::hover());
+                        let id = Id::new(("bin-row", *node));
+                        let hh = ui.ctx().animate_bool_with_time(id, resp.hovered(), 0.1);
+                        let p = ui.painter();
+                        p.rect_filled(rr, cr(10.0), with_alpha(theme.surface, hh));
+                        let lw = rr.width() - 140.0;
+                        p.text(Pos2::new(rr.left() + 12.0, rr.top() + 12.0), Align2::LEFT_CENTER, widgets::truncate(p, label, &bold(12.5), lw), bold(12.5), theme.text);
+                        p.text(Pos2::new(rr.left() + 12.0, rr.top() + 27.0), Align2::LEFT_CENTER, widgets::truncate(p, path, &font(10.5), lw), font(10.5), theme.text_faint);
+                        p.text(Pos2::new(rr.right() - 44.0, rr.center().y), Align2::RIGHT_CENTER, fmt_size(*size), bold(12.5), theme.text_dim);
+                        let x = Rect::from_center_size(Pos2::new(rr.right() - 20.0, rr.center().y), Vec2::splat(24.0));
+                        if widgets::icon_button(ui, x, id.with("x"), Icon::Close, &theme, true).clicked() {
+                            remove = Some(*node);
+                        }
+                    }
+                });
+            });
         });
         let s = &mut self.sessions[si];
         if let Some(n) = remove {
             s.collector.retain(|c| *c != n);
         }
         if close {
-            s.collector.clear();
+            let old = std::mem::take(&mut s.collector);
+            if !old.is_empty() {
+                self.collector_undo = Some((si, old, Instant::now()));
+            }
             self.bin_open = false;
         }
         // click elsewhere closes
