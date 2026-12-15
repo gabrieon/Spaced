@@ -116,7 +116,7 @@ $ squirreldisk scan ~/Projects --depth 2 --top 3
 
 **Speaks your language.** SquirrelDisk is available in 25 languages, including English, 简体中文, हिन्दी, Español, Français, العربية, Português, Русский, Deutsch, 日本語, 한국어 and Italiano. It picks your system language automatically, and you can change it in Settings.
 
-**Make it yours.** Seven colour themes, optional sound effects, and an adjustable chart depth. The default Snow theme is a light Apple grey with white cards.
+**Make it yours.** Choose between the light default theme and a dark theme, with optional sound effects and adjustable chart depth.
 
 <p align="center"><img src="screenshots/settings.png" alt="Settings with the Snow theme selected" width="820"></p>
 

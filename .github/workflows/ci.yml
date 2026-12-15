@@ -1,6 +1,7 @@
 name: ci
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -42,3 +43,10 @@ jobs:
           if ($v -notmatch 'squirreldisk \d') { throw "squirreldisk.com --version printed '$v'" }
           dotnet tool install --global wix --version 5.0.2
           wix build packaging/windows/squirreldisk.wxs -arch x64 -d Version=0.0.1 -d ExePath=dist\squirreldisk.exe -d ComPath=dist\squirreldisk.com -o test.msi
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spaced-Windows-exe
+          path: dist/squirreldisk.exe
+          if-no-files-found: error
+          retention-days: 14

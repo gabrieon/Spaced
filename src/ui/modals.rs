@@ -375,18 +375,20 @@ impl App {
                 let mut y = top;
                 ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("THEME"), bold(11.0), theme.text_faint);
                 y += 20.0;
-                let cols = 4;
+                // A compact, accessible choice row is easier to scan than a theme gallery.
                 let gap = 10.0;
-                let tw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-                let th = 76.0;
+                let tw = (w - gap) / 2.0;
+                let th = 42.0;
                 for (k, t) in themes.iter().enumerate() {
-                    let r = Rect::from_min_size(Pos2::new(x0 + (k % cols) as f32 * (tw + gap), y + (k / cols) as f32 * (th + gap)), Vec2::new(tw, th));
+                    let r = Rect::from_min_size(Pos2::new(x0 + k as f32 * (tw + gap), y), Vec2::new(tw, th));
                     mark(format!("theme:{}", t.name), r);
-                    if theme_swatch(ui, r, t, t.name == theme.name, self.time).clicked() {
+                    let selected = t.name == theme.name;
+                    if widgets::button(ui, r, Id::new(("theme-choice", t.name)), t.name, None,
+                        if selected { BtnStyle::Primary } else { BtnStyle::Subtle }, &theme).clicked() {
                         new_theme = Some(t.name.to_string());
                     }
                 }
-                y += ((themes.len() + cols - 1) / cols) as f32 * (th + gap) + 12.0;
+                y += th + 18.0;
 
                 // language
                 let lang_row = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 44.0));

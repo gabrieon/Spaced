@@ -1520,6 +1520,23 @@ impl App {
 
         v.window_fill = t.surface;
 
+        // Keep native egui controls in the same calm, low-contrast visual
+        // language as the custom-painted cards and buttons.
+        v.widgets.noninteractive.bg_fill = t.surface;
+        v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, t.stroke);
+        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, t.text_dim);
+        v.widgets.inactive.bg_fill = t.surface_hi;
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, t.stroke);
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, t.text);
+        v.widgets.hovered.bg_fill = theme::lerp_color(t.surface_hi, t.accent, 0.12);
+        v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, t.accent);
+        v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, t.text);
+        v.widgets.active.bg_fill = theme::lerp_color(t.surface_hi, t.accent, 0.20);
+        v.widgets.active.bg_stroke = egui::Stroke::new(1.0, t.accent);
+        v.widgets.active.fg_stroke = egui::Stroke::new(1.0, t.text);
+        v.widgets.open.bg_fill = t.surface_hi;
+        v.widgets.open.bg_stroke = egui::Stroke::new(1.0, t.accent);
+
         v.override_text_color = Some(t.text);
 
         ctx.set_visuals(v);

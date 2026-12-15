@@ -88,7 +88,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            theme: "Snow".into(),
+            theme: "Default".into(),
             language: "auto".into(),
             sound: false,
             volume: 0.6,
