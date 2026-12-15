@@ -7,6 +7,7 @@ mod agent;
 mod cli;
 mod compress;
 mod delete;
+mod history;
 #[cfg(unix)]
 mod ipc;
 mod rclone;

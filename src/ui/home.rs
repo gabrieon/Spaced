@@ -25,6 +25,9 @@ impl App {
     }
 
     pub fn home_ui(&mut self, ui: &mut Ui, screen: Rect) {
+        if self.home_history_dirty {
+            self.refresh_home_history();
+        }
         let theme = self.theme.clone();
         let t = self.time;
         self.window_drag_area(ui, Rect::from_min_size(screen.min, Vec2::new(screen.width(), 90.0 + TITLEBAR_INSET)));
@@ -184,6 +187,59 @@ impl App {
         }
         y += 76.0;
         } // end Advanced block
+
+        // --- what changed: only when a place has 2+ saved scans
+        // Reads the cached list only; see `refresh_home_history`.
+        #[allow(clippy::needless_question_mark)]
+        {
+            use std::collections::HashMap;
+            let all = &self.home_history;
+            let mut by_place: HashMap<String, Vec<crate::history::Snapshot>> = HashMap::new();
+            for s in all.iter() {
+                by_place.entry(s.place.clone()).or_default().push(s.clone());
+            }
+            let mut ready: Vec<(String, String, String, String)> = by_place
+                .into_iter()
+                .filter(|(_, v)| v.len() >= 2)
+                .map(|(place, v)| {
+                    let a = v.first().unwrap();
+                    let b = v.last().unwrap();
+                    (place, b.title.clone(), fmt_size(a.total), fmt_size(b.total))
+                })
+                .collect();
+            ready.sort();
+            if !ready.is_empty() {
+                section_label(ui, Pos2::new(x0, y), tr("WHAT CHANGED"), &theme);
+                y += 22.0;
+                for (k, (place, newest, first_size, last_size)) in ready.iter().enumerate() {
+                    let rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 52.0));
+                    let btn = Rect::from_min_size(Pos2::new(rect.right() - 150.0, rect.center().y - 16.0), Vec2::new(136.0, 32.0));
+                    let sub = format!("{} · {} to {}", place, first_size, last_size);
+                    let id = Id::new(("chg", k));
+                    let resp = ui.interact(rect, id, Sense::click());
+                    let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.15);
+                    {
+                        let p = ui.painter();
+                        widgets::shadow(p, rect, 10.0, 0.5, &theme);
+                        p.rect_filled(rect, cr(12.0), lerp_color(theme.m3_surface_container, theme.m3_surface_container_high, h));
+                        p.rect_stroke(rect, cr(12.0), Stroke::new(1.0, theme.m3_outline_variant), egui::StrokeKind::Inside);
+                        let tile = Rect::from_min_size(rect.min + Vec2::new(12.0, 6.0), Vec2::splat(40.0));
+                        p.rect_filled(tile, cr(12.0), theme.accent);
+                        widgets::draw_icon(p, Icon::Refresh, tile.shrink(10.0), Color32::WHITE);
+                        let title = if newest.is_empty() { place.clone() } else { newest.clone() };
+                        let t2 = widgets::truncate(p, &title, &bold(14.0), rect.width() - 320.0);
+                        p.text(Pos2::new(tile.right() + 12.0, rect.top() + 17.0), Align2::LEFT_CENTER, t2, bold(14.0), theme.text);
+                        let s2 = widgets::truncate(p, &sub, &font(12.0), rect.width() - 320.0);
+                        p.text(Pos2::new(tile.right() + 12.0, rect.top() + 37.0), Align2::LEFT_CENTER, s2, font(12.0), theme.text_dim);
+                    }
+                    if widgets::button(ui, btn, id.with("b"), tr("What changed"), Some(Icon::Refresh), BtnStyle::Primary, &theme).clicked() || resp.clicked() {
+                        self.open_compare(place.clone());
+                    }
+                    y += 62.0;
+                }
+                y += 8.0;
+            }
+        }
 
         let p = ui.painter();
         let foot = format!("v{} · {}", env!("CARGO_PKG_VERSION"), tr("drop a folder anywhere to scan it · Esc goes back"));

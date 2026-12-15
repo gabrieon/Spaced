@@ -24,6 +24,7 @@ mod delete;
 mod disks;
 mod dupes;
 mod i18n;
+mod history;
 mod icon;
 mod ipc;
 mod rclone;

@@ -708,13 +708,13 @@ impl App {
             Some(d) if d.add_menu.is_some() => d.add_menu = None,
             Some(d) if d.trash_menu => d.trash_menu = false,
             Some(d) if d.rule_draft.is_some() => d.rule_draft = None,
-            _ => self.screen = Screen::Home,
+            _ => self.goto_home(),
         }
     }
 
     pub fn dupes_ui(&mut self, ui: &mut Ui, screen: Rect) {
         let Some(mut d) = self.dupes.take() else {
-            self.screen = Screen::Home;
+            self.goto_home();
             return;
         };
         let theme = self.theme.clone();
@@ -769,7 +769,7 @@ impl App {
         let cy = bar.center().y;
         let nav = 24.0;
         if widgets::icon_button(ui, Rect::from_center_size(Pos2::new(x + nav / 2.0, cy), Vec2::splat(nav)), Id::new("dupes-back"), Icon::Back, &theme, true).clicked() {
-            self.screen = Screen::Home;
+            self.goto_home();
             self.sfx(Sfx::BlipDown);
         }
         x += nav + 12.0;
@@ -787,7 +787,7 @@ impl App {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if resp.clicked() {
-            self.screen = Screen::Home;
+            self.goto_home();
             self.sfx(Sfx::BlipDown);
         }
         let gear = Rect::from_center_size(Pos2::new(bar.right() - 24.0, cy), Vec2::splat(nav));

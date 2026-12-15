@@ -341,7 +341,7 @@ impl App {
                     true
                 }
                 Home => {
-                    self.screen = Screen::Home;
+                    self.goto_home();
                     true
                 }
                 GoUp => {

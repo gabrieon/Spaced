@@ -430,6 +430,8 @@ pub enum Screen {
 
     Dupes,
 
+    Compare,
+
 }
 
 pub struct DeleteItem {
@@ -716,6 +718,14 @@ pub struct App {
     pub compress: Option<Arc<CompressProgress>>,
 
     pub compress_level: usize,
+
+    /// Saved scans, read once. Refreshed when a scan finishes or Home opens.
+    pub home_history: Vec<crate::history::Snapshot>,
+
+    pub home_history_dirty: bool,
+
+    /// What-changed state (saved scans), once opened.
+    pub compare: super::compare::CompareState,
 
 }
 
@@ -1096,6 +1106,12 @@ impl App {
 
             compress_level: 1,
 
+            home_history: Vec::new(),
+
+            home_history_dirty: true,
+
+            compare: Default::default(),
+
             settings,
 
         }
@@ -1148,7 +1164,7 @@ impl App {
 
                 Screen::Session(i) => self.sessions.get(i).filter(|s| s.is_scanning()),
 
-                Screen::Home | Screen::Dupes => None,
+                Screen::Home | Screen::Dupes | Screen::Compare => None,
 
             };
 
@@ -1462,6 +1478,29 @@ impl App {
 
     }
 
+    /// Reads the saved scans again, once. Called when Home opens and
+    /// after a scan saves a new one. Home never rereads them per frame.
+    pub fn refresh_home_history(&mut self) {
+        self.home_history = crate::history::list_all();
+        self.home_history_dirty = false;
+    }
+
+    pub fn goto_home(&mut self) {
+        if self.screen != Screen::Home {
+            self.refresh_home_history();
+        }
+        self.screen = Screen::Home;
+    }
+
+    pub fn place_key(&self, target: &Target) -> String {
+        match target {
+            Target::Volume(v) => v.mount.clone(),
+            Target::Folder(p) => p.to_string_lossy().into_owned(),
+            Target::Ssh { host, path } => format!("{host}:{path}"),
+            Target::Rclone(r) => r.clone(),
+        }
+    }
+
     pub fn start_session(&mut self, target: Target) {
 
         // on the duplicates screen, what is picked becomes a place to compare
@@ -1480,6 +1519,9 @@ impl App {
 
         }
 
+        if self.screen == Screen::Compare {
+            self.screen = Screen::Home;
+        }
         if let Some(i) = self.sessions.iter().position(|s| s.target.same_place(&target)) {
 
             if self.sessions[i].is_scanning() {
@@ -1521,7 +1563,7 @@ impl App {
 
         self.sessions.remove(i);
 
-        self.screen = Screen::Home;
+        self.goto_home();
 
     }
 
@@ -1569,6 +1611,8 @@ impl App {
 
     fn poll_sessions(&mut self) {
 
+        let mut history_saved = false;
+
         let mut sounds: Vec<Sfx> = Vec::new();
 
         let mut toasts: Vec<(String, Color32)> = Vec::new();
@@ -1606,6 +1650,23 @@ impl App {
                     // A finished scan speaks for itself: no toast, just the (optional) sound.
 
                     sounds.push(Sfx::Done);
+
+                    // Save a copy for "What changed" (folder names and sizes
+                    // only). Demo scans save nothing.
+                    {
+                        let place = match &s.target {
+                            Target::Volume(v) => v.mount.clone(),
+                            Target::Folder(p) => p.to_string_lossy().into_owned(),
+                            Target::Ssh { host, path } => format!("{host}:{path}"),
+                            Target::Rclone(r) => r.clone(),
+                        };
+                        let title = s.title.clone();
+                        let t = s.tree.read().unwrap();
+                        if let Some(snap) = crate::history::Snapshot::of(&place, &title, &t, unix_now()) {
+                            crate::history::save(&snap);
+                            history_saved = true;
+                        }
+                    }
 
                     if s.source().is_local() {
 
@@ -1800,6 +1861,10 @@ impl App {
 
             self.sfx(snd);
 
+        }
+
+        if history_saved {
+            self.home_history_dirty = true;
         }
 
     }
@@ -2058,6 +2123,8 @@ impl eframe::App for App {
 
             Screen::Dupes => self.dupes_ui(ui, screen),
 
+            Screen::Compare => self.compare_ui(ui, screen),
+
             Screen::Session(i) => {
 
                 if i < self.sessions.len() {
@@ -2124,11 +2191,15 @@ impl eframe::App for App {
 
                 self.dupes_escape();
 
+            } else if self.screen == Screen::Compare {
+
+                self.goto_home();
+
             } else if let Screen::Session(i) = self.screen {
 
                 if !self.sessions[i].go_up() {
 
-                    self.screen = Screen::Home;
+                    self.goto_home();
 
                 } else {
 
@@ -2169,6 +2240,8 @@ impl eframe::App for App {
                 Screen::Session(i) => self.sessions.get(i).is_some_and(|s| if self.settings.chart_style == "treemap" { !s.treemap.settled } else { !s.anim.settled }),
 
                 Screen::Home => false,
+
+                Screen::Compare => false,
 
                 Screen::Dupes => self.dupes.as_ref().is_some_and(|d| d.is_scanning()),
 
@@ -2224,6 +2297,11 @@ impl eframe::App for App {
 
     }
 
+}
+
+/// Seconds since the Unix epoch (for saved-scan timestamps).
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Opens a path with the OS default handler, or reveals it in the file manager.

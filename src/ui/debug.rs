@@ -185,6 +185,12 @@ impl App {
                     self.open_modal(Modal::CloudAccount(Box::new(super::cloud::AccountForm::with_provider(kind, &[]))))
                 }
                 Ok("advice") => self.open_modal(Modal::Advice { session: 0, scroll: 0.0, content_h: 0.0 }),
+                Ok("compare") => {
+                    let place = std::env::var("SQD_COMPARE").unwrap_or_default();
+                    if !place.is_empty() {
+                        self.open_compare(place);
+                    }
+                }
                 Ok("share") => self.open_modal(Modal::Share { session: 0, pasted: String::new(), scroll: 0.0, content_h: 0.0 }),
                 Ok("ai-chat") => {
                     let (key, url, model) = (self.settings.ai_key.clone(), self.settings.ai_url.clone(), self.settings.ai_model.clone());

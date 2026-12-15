@@ -1,6 +1,6 @@
 //! The chart screen: breadcrumb, sunburst, side list and the collector.
 
-use super::app::{App, CompressItem, CtxMenu, DeleteItem, Modal, Screen, Target};
+use super::app::{App, CompressItem, CtxMenu, DeleteItem, Modal, Target};
 use super::fx::Drag;
 use super::shader;
 use super::sunburst::{self, Geometry, SegKind, SegStyle, View};
@@ -126,7 +126,7 @@ impl App {
         let can_fwd = !self.sessions[si].fwd.is_empty();
         if widgets::icon_button(ui, Rect::from_center_size(Pos2::new(x + nav / 2.0, cy), Vec2::splat(nav)), Id::new("nav-back"), Icon::Back, &theme, true).clicked() {
             if !self.sessions[si].go_back() {
-                self.screen = Screen::Home;
+                self.goto_home();
             }
             self.sfx(Sfx::BlipDown);
         }
@@ -159,10 +159,14 @@ impl App {
         let aw = ui.painter().layout_no_wrap(ai_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let adv_label = tr("Advice");
         let adv_w = ui.painter().layout_no_wrap(adv_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
+        let chg_label = tr("What changed");
+        let chg_w = ui.painter().layout_no_wrap(chg_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let ai_left = bar.right() - 76.0 - aw;
         let adv_left = ai_left - 8.0 - adv_w;
+        let chg_left = adv_left - 8.0 - chg_w;
         let show_advice = adv_left - x >= 140.0;
-        let right_limit = if show_advice { adv_left - 10.0 } else { ai_left - 8.0 };
+        let show_change = chg_left - x >= 140.0;
+        let right_limit = if show_change { chg_left - 10.0 } else if show_advice { adv_left - 10.0 } else { ai_left - 8.0 };
         let mut shown = crumbs.clone();
         let widths = |v: &Vec<(String, Option<View>)>, p: &egui::Painter| -> f32 {
             v.iter().map(|(n, _)| p.layout_no_wrap(n.clone(), bold(13.0), Color32::WHITE).size().x.min(200.0) + 30.0).sum()
@@ -196,7 +200,7 @@ impl App {
             }
             if resp.clicked() {
                 match target {
-                    None => self.screen = Screen::Home,
+                    None => self.goto_home(),
                     Some(v) => self.sessions[si].navigate(v),
                 }
                 self.sfx(Sfx::BlipDown);
@@ -230,6 +234,14 @@ impl App {
         }
         // built-in advice (offline), then the AI (with the user's own key)
         let ar = Rect::from_min_size(Pos2::new(ai_left, cy - 14.0), Vec2::new(aw, 28.0));
+        if show_change {
+            let chg = Rect::from_min_size(Pos2::new(chg_left, cy - 14.0), Vec2::new(chg_w, 28.0));
+            self.mark("changed", chg);
+            if widgets::button_ex(ui, chg, Id::new("changed"), chg_label, Some(Icon::Refresh), BtnStyle::Subtle, &theme, true).clicked() {
+                let place = self.place_key(&self.sessions[si].target.clone());
+                self.open_compare(place);
+            }
+        }
         if show_advice {
             let adv = Rect::from_min_size(Pos2::new(adv_left, cy - 14.0), Vec2::new(adv_w, 28.0));
             self.mark("advice", adv);
