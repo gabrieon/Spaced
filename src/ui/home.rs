@@ -242,25 +242,22 @@ impl App {
         let theme = self.theme.clone();
         let id = Id::new(("vol", &v.mount));
         let resp = ui.interact(rect, id, Sense::click());
-        let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.15);
         let session = self.sessions.iter().position(|s| matches!(&s.target, Target::Volume(x) if x.mount == v.mount));
-        // The big home card (104 high) has larger type and no small Scan
+        // The featured device row (104 high) has larger type and no small Scan
         // button; the big centred button below it does the job.
         let big = rect.height() > 90.0;
         let show_btn = !(big && session.is_none());
         let r = rect;
         {
             let p = ui.painter();
-            widgets::shadow(p, r, 10.0, 0.5, &theme);
-            p.rect_filled(r, cr(12.0), lerp_color(theme.m3_surface_container, theme.m3_surface_container_high, h));
-            p.rect_stroke(r, cr(12.0), Stroke::new(1.0, theme.m3_outline_variant), egui::StrokeKind::Inside);
-            // icon tile
+            // Flat row with a light divider instead of a floating card.
+            p.line_segment([Pos2::new(r.left(), r.bottom()), Pos2::new(r.right(), r.bottom())], Stroke::new(1.0, with_alpha(theme.stroke, 0.55)));
+            // icon (no tile)
             let tile_size = if big { 56.0 } else { 44.0 };
             let tile_off = if big { 24.0 } else { 16.0 };
             let tile = Rect::from_min_size(r.min + Vec2::new(14.0, tile_off), Vec2::splat(tile_size));
-            let tc = if v.is_boot { theme.accent } else if v.removable { theme.warn } else { theme.accent2 };
-            p.rect_filled(tile, cr(12.0), tc);
-            widgets::draw_icon(p, if v.removable { Icon::External } else { Icon::Disk }, tile.shrink(10.0), Color32::WHITE);
+            let tc = if v.is_boot { theme.accent } else { theme.accent2 };
+            widgets::draw_icon(p, if v.removable { Icon::External } else { Icon::Disk }, tile.shrink(10.0), tc);
             // texts
             p.text(Pos2::new(tile.right() + 14.0, r.top() + if big { 38.0 } else { 26.0 }), Align2::LEFT_CENTER, &v.name, bold(if big { 17.0 } else { 15.0 }), theme.text);
             let kind = if v.is_boot { tr("startup disk") } else if v.removable { tr("removable") } else { tr("volume") };
@@ -327,7 +324,6 @@ impl App {
         let theme = self.theme.clone();
         let id = Id::new(("sess", i));
         let resp = ui.interact(rect, id, Sense::click());
-        let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.15);
         let s = &self.sessions[i];
         let (icon, kind) = match &s.target {
             Target::Folder(_) => (Icon::Folder, tr("folder")),
@@ -352,9 +348,8 @@ impl App {
         {
             let p = ui.painter();
             let r = rect;
-            p.rect_filled(r, cr(10.0), lerp_color(with_alpha(theme.surface, 0.7), theme.surface_hi, h * 0.6));
+            p.line_segment([Pos2::new(r.left(), r.bottom()), Pos2::new(r.right(), r.bottom())], Stroke::new(1.0, with_alpha(theme.stroke, 0.5)));
             let tile = Rect::from_min_size(r.min + Vec2::new(12.0, 12.0), Vec2::splat(40.0));
-            p.rect_filled(tile, cr(8.0), with_alpha(theme.accent, 0.25));
             widgets::draw_icon(p, icon, tile.shrink(10.0), theme.accent);
             let t2 = widgets::truncate(p, &title, &bold(14.0), r.width() - 260.0);
             p.text(Pos2::new(tile.right() + 12.0, r.top() + 22.0), Align2::LEFT_CENTER, t2, bold(14.0), theme.text);
@@ -380,16 +375,12 @@ pub fn section_label(ui: &Ui, pos: Pos2, text: &str, theme: &super::theme::Theme
 #[allow(clippy::too_many_arguments)]
 fn tool_card(ui: &mut Ui, rect: Rect, id: Id, icon: Icon, title: &str, sub: &str, running: Option<bool>, theme: &super::theme::Theme) -> bool {
     let resp = ui.interact(rect, id, Sense::click());
-    let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.15);
     {
         let p = ui.painter();
         let r = rect;
-        p.rect_filled(r, cr(12.0), lerp_color(theme.m3_surface_container, theme.m3_surface_container_high, h));
-        p.rect_stroke(r, cr(12.0), Stroke::new(1.0, lerp_color(theme.m3_outline_variant, theme.m3_primary, h * 0.6)), egui::StrokeKind::Inside);
+        p.line_segment([Pos2::new(r.left(), r.bottom()), Pos2::new(r.right(), r.bottom())], Stroke::new(1.0, with_alpha(theme.stroke, 0.5)));
         let tile = Rect::from_min_size(r.min + Vec2::new(12.0, 12.0), Vec2::splat(40.0));
-        let tc2 = if icon == Icon::Copies { theme.m3_tertiary_container } else { theme.m3_secondary_container };
-        p.rect_filled(tile, cr(12.0), tc2);
-        let tcol = if icon == Icon::Copies { theme.m3_on_tertiary_container } else { theme.m3_on_secondary_container };
+        let tcol = if icon == Icon::Copies { theme.accent2 } else { theme.accent };
         widgets::draw_icon(p, icon, tile.shrink(10.0), tcol);
         p.text(Pos2::new(tile.right() + 12.0, r.top() + 22.0), Align2::LEFT_CENTER, title, bold(14.0), theme.text);
         let status = match running {
@@ -406,18 +397,14 @@ fn tool_card(ui: &mut Ui, rect: Rect, id: Id, icon: Icon, title: &str, sub: &str
 
 fn source_card(ui: &mut Ui, rect: Rect, id: Id, icon: Icon, title: &str, sub: &str, theme: &super::theme::Theme) -> egui::Response {
     let resp = ui.interact(rect, id, Sense::click());
-    let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.15);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let p = ui.painter();
     let r = rect;
     
-    p.rect_filled(r, cr(16.0), lerp_color(theme.m3_surface_container_low, theme.m3_surface_container, h));
-    p.rect_stroke(r, cr(16.0), Stroke::new(1.0, lerp_color(theme.m3_outline_variant, theme.m3_primary, h * 0.7)), egui::StrokeKind::Inside);
-    let ic = Pos2::new(r.left() + 30.0, r.top() + 32.0);
-    p.rect_filled(Rect::from_center_size(ic, Vec2::splat(40.0)), cr(12.0), theme.m3_secondary_container);
-    widgets::draw_icon(p, icon, Rect::from_center_size(ic, Vec2::splat(20.0)), theme.m3_on_secondary_container);
+    let ic = Pos2::new(r.left() + 20.0, r.top() + 24.0);
+    widgets::draw_icon(p, icon, Rect::from_center_size(ic, Vec2::splat(20.0)), theme.accent);
     p.text(Pos2::new(r.left() + 16.0, r.top() + 66.0), Align2::LEFT_CENTER, title, bold(14.0), theme.text);
     let s = widgets::truncate(p, sub, &font(11.5), r.width() - 28.0);
     p.text(Pos2::new(r.left() + 16.0, r.top() + 86.0), Align2::LEFT_CENTER, s, font(11.5), theme.text_dim);

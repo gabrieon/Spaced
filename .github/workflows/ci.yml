@@ -75,8 +75,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release create v2.6.3-preview.1 target/release/squirreldisk.exe
+          gh release create v2.6.3-preview.2 target/release/squirreldisk.exe
           --target ${{ github.sha }}
-          --title "Spaced v2.6.3 Preview 1"
+          --title "Spaced v2.6.3 Preview 2"
           --notes "Windows preview build from ${{ github.sha }}. Built from the active development branch for UI review; not a stable release."
           --prerelease
