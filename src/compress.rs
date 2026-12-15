@@ -1,0 +1,691 @@
+//! NTFS compression of collected files and folders (Windows).
+//!
+//! Files stay where they are and keep their names. Windows stores them in
+//! a smaller form on disk and expands them on read, so the file content
+//! is unchanged. No data is deleted. Compression can be turned off again
+//! per folder ("Compress with SquirrelDisk" -> "Stop compressing").
+//!
+//! Windows compresses ordinary files with one algorithm only (LZNT1).
+//! The level choice therefore picks the smallest file to squeeze:
+//! * 1 MB and up: quickest, saves less.
+//! * 64 KB and up: the middle path (default).
+//! * 4 KB and up: saves the most, takes longest.
+//!
+//! Already-compressed files are skipped, in use files are skipped with a
+//! note, and protected folders are refused first (the safety rules, like
+//! delete). On macOS/Linux/Android this module only explains that the
+//! feature is Windows-only, so callers do not need `cfg` walls.
+
+use crate::safety::{Os, Rules, Verdict};
+use crate::tree::Source;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// The smallest file to squeeze. Windows uses the same algorithm for all
+/// three; only this cut-off changes, so the names say just that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// Files of 1 MB and up: fewest files, quickest.
+    Over1Mb,
+    /// Files of 64 KB and up: the middle path, the default.
+    Over64Kb,
+    /// Files of 4 KB and up: most files, most space saved.
+    Over4Kb,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Level::Over1Mb, Level::Over64Kb, Level::Over4Kb];
+
+    pub const fn index(self) -> usize {
+        match self {
+            Level::Over1Mb => 0,
+            Level::Over64Kb => 1,
+            Level::Over4Kb => 2,
+        }
+    }
+
+    pub const fn from_index(i: usize) -> Level {
+        match i {
+            0 => Level::Over1Mb,
+            2 => Level::Over4Kb,
+            _ => Level::Over64Kb,
+        }
+    }
+
+    /// Short label for the choice cards: the cut-off itself.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Level::Over1Mb => "1 MB and up",
+            Level::Over64Kb => "64 KB and up",
+            Level::Over4Kb => "4 KB and up",
+        }
+    }
+
+    /// One-sentence help shown under the choice: the trade-off.
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Level::Over1Mb => "Quickest. Saves less space.",
+            Level::Over64Kb => "A good middle.",
+            Level::Over4Kb => "Saves the most. Takes longest.",
+        }
+    }
+
+    /// Files smaller than this are left alone: they save almost nothing.
+    pub const fn min_size(self) -> u64 {
+        match self {
+            Level::Over1Mb => 1 << 20,
+            Level::Over64Kb => 64 << 10,
+            Level::Over4Kb => 4 << 10,
+        }
+    }
+
+    /// The format number handed to `FSCTL_SET_COMPRESSION` on Windows.
+    /// 1 = COMPRESSION_FORMAT_DEFAULT (LZNT1), the only format NTFS
+    /// accepts for ordinary files. 3/4/5 are refused with error 87.
+    const fn format(self) -> u16 {
+        let _ = self;
+        1
+    }
+}
+
+/// One collected item to squeeze, copied out of the scan tree.
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub node: u32,
+    pub path: String,
+    /// Allocated bytes shown in the scan (the "before" size).
+    pub size: u64,
+}
+
+/// Progress of one compression job, shared with the UI thread.
+#[derive(Default)]
+pub struct CompressProgress {
+    /// Logical bytes of items already handled (done or skipped).
+    pub done_bytes: AtomicU64,
+    /// Logical bytes of all items.
+    pub total_bytes: AtomicU64,
+    pub total_items: AtomicU64,
+    pub done_items: AtomicU64,
+    /// Real space freed (allocated before minus allocated after).
+    pub saved: AtomicU64,
+    /// Files/partitions actually squeezed.
+    pub files_done: AtomicU64,
+    /// Files already squeezed, left as they were.
+    pub files_skipped: AtomicU64,
+    pub phase: Mutex<String>,
+    pub current: Mutex<String>,
+    pub errors: Mutex<Vec<String>>,
+    /// Node ids squeezed in this job. The UI one does NOT remove them:
+    /// the files still exist. It only refreshes their sizes.
+    pub squeezed: Mutex<Vec<u32>>,
+    /// Paths that really changed on disk (folders and files). Skipped items
+    /// are not in here, so the list marks only what was compressed.
+    pub done_paths: Mutex<Vec<String>>,
+    pub finished: AtomicBool,
+    pub cancel: AtomicBool,
+    /// True for a "stop compressing" job: the list mark is cleared, not set.
+    pub uncompress: AtomicBool,
+}
+
+impl CompressProgress {
+    pub fn fraction(&self) -> f32 {
+        let t = self.total_bytes.load(Ordering::Relaxed).max(1);
+        (self.done_bytes.load(Ordering::Relaxed) as f64 / t as f64).clamp(0.0, 1.0) as f32
+    }
+    fn err(&self, s: String) {
+        self.errors.lock().unwrap().push(s);
+    }
+    fn set_phase(&self, s: &str) {
+        *self.phase.lock().unwrap() = s.to_string();
+    }
+    fn set_current(&self, s: &str) {
+        *self.current.lock().unwrap() = s.to_string();
+    }
+}
+
+/// Starts the squeeze in a background thread. Nothing is deleted.
+pub fn start(items: Vec<Item>, level: Level) -> Arc<CompressProgress> {
+    let p = Arc::new(CompressProgress::default());
+    let total: u64 = items.iter().map(|i| i.size).sum();
+    p.total_bytes.store(total, Ordering::Relaxed);
+    p.total_items.store(items.len() as u64, Ordering::Relaxed);
+    let pc = p.clone();
+    std::thread::Builder::new()
+        .name("compress".into())
+        .spawn(move || {
+            run(&items, level, &pc);
+            pc.set_current("");
+            pc.finished.store(true, Ordering::Relaxed);
+        })
+        .expect("spawn compress thread");
+    p
+}
+
+/// Starts the un-squeeze in a background thread. Nothing is deleted.
+pub fn start_off(items: Vec<Item>) -> Arc<CompressProgress> {
+    let p = Arc::new(CompressProgress::default());
+    p.uncompress.store(true, Ordering::Relaxed);
+    let total: u64 = items.iter().map(|i| i.size).sum();
+    p.total_bytes.store(total, Ordering::Relaxed);
+    p.total_items.store(items.len() as u64, Ordering::Relaxed);
+    let pc = p.clone();
+    std::thread::Builder::new()
+        .name("decompress".into())
+        .spawn(move || {
+            run_off(&items, &pc);
+            pc.set_current("");
+            pc.finished.store(true, Ordering::Relaxed);
+        })
+        .expect("spawn decompress thread");
+    p
+}
+
+fn rules_for(source: &Source) -> Rules {
+    match source {
+        Source::Local => Rules::current(),
+        Source::Ssh { host } => {
+            let home = crate::scan::remote::run_ssh(host, "echo $HOME")
+                .ok()
+                .map(|h| h.trim().to_string());
+            Rules::for_os(Os::Linux, home.as_deref())
+        }
+        Source::Rclone { .. } | Source::Demo => Rules::for_os(Os::Linux, None),
+    }
+}
+
+fn run(items: &[Item], level: Level, p: &CompressProgress) {
+    // Compression exists only where the OS does it in place.
+    #[cfg(not(windows))]
+    {
+        let _ = (items, level);
+        p.err(
+            "Compression in place is only available on Windows (NTFS or ReFS drives). \
+             On this system use \"Back up, then delete\" or move files to an archive instead."
+                .into(),
+        );
+        for item in items {
+            p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+            p.done_items.fetch_add(1, Ordering::Relaxed);
+        }
+        return;
+    }
+    #[cfg(windows)]
+    run_windows(items, level, p);
+}
+
+#[cfg(windows)]
+fn run_windows(items: &[Item], level: Level, p: &CompressProgress) {
+    let rules = rules_for(&Source::Local);
+    p.set_phase("Compressing");
+    for item in items {
+        if p.cancel.load(Ordering::Relaxed) {
+            p.err("cancelled by user".into());
+            break;
+        }
+        p.set_current(&item.path);
+        let path = Path::new(&item.path);
+        // Refuse protected folders first; the rules are the last defence.
+        if let Verdict::Forbidden(why) = rules.check(&item.path) {
+            p.err(format!("{}: refused, {why}", item.path));
+            p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+            p.done_items.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
+        match squeeze(path, level, p) {
+            Ok(()) => {
+                p.squeezed.lock().unwrap().push(item.node);
+                log_compressed(level, &item.path, item.size);
+            }
+            Err(SqueezeError::Skipped(note)) => {
+                p.set_current(&note);
+            }
+            Err(SqueezeError::Failed(msg)) => {
+                p.err(format!("{}: {msg}", item.path));
+            }
+        }
+        p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+        p.done_items.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn run_off(items: &[Item], p: &CompressProgress) {
+    #[cfg(not(windows))]
+    {
+        let _ = items;
+        p.err("Only Windows can turn NTFS compression off again here.".into());
+        for item in items {
+            p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+            p.done_items.fetch_add(1, Ordering::Relaxed);
+        }
+        return;
+    }
+    #[cfg(windows)]
+    run_off_windows(items, p);
+}
+
+#[cfg(windows)]
+fn run_off_windows(items: &[Item], p: &CompressProgress) {
+    let rules = rules_for(&Source::Local);
+    p.set_phase("Turning compression off");
+    for item in items {
+        if p.cancel.load(Ordering::Relaxed) {
+            p.err("cancelled by user".into());
+            break;
+        }
+        p.set_current(&item.path);
+        if let Verdict::Forbidden(why) = rules.check(&item.path) {
+            p.err(format!("{}: refused, {why}", item.path));
+            p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+            p.done_items.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
+        match unsqueeze(Path::new(&item.path), p) {
+            Ok(()) => {
+                p.files_done.fetch_add(1, Ordering::Relaxed);
+                p.squeezed.lock().unwrap().push(item.node);
+            }
+            Err(SqueezeError::Skipped(note)) => {
+                p.files_skipped.fetch_add(1, Ordering::Relaxed);
+                p.set_current(&note);
+            }
+            Err(SqueezeError::Failed(msg)) => p.err(format!("{}: {msg}", item.path)),
+        }
+        p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+        p.done_items.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Why one path was not squeezed. `Skipped` is normal (already squeezed,
+/// in use, too small): counted, not shown as an error.
+#[derive(Debug)]
+enum SqueezeError {
+    Skipped(String),
+    Failed(String),
+}
+
+#[cfg(windows)]
+fn squeeze(path: &Path, level: Level, p: &CompressProgress) -> Result<(), SqueezeError> {
+    let md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
+    if md.file_type().is_symlink() {
+        return Err(SqueezeError::Skipped(format!("{}: link, skipped", path.display())));
+    }
+    if md.is_dir() {
+        // Mark the folder first, so new files land compressed too.
+        if set_format(path, level).is_ok() {
+            note_done(p, path);
+        }
+        squeeze_dir(path, level, p, 0)
+    } else {
+        squeeze_file(path, level, p)
+    }
+}
+
+#[cfg(windows)]
+fn squeeze_dir(dir: &Path, level: Level, p: &CompressProgress, depth: usize) -> Result<(), SqueezeError> {
+    if depth > 64 || p.cancel.load(Ordering::Relaxed) {
+        return Err(SqueezeError::Skipped("stopped".into()));
+    }
+    let rd = std::fs::read_dir(dir).map_err(|e| SqueezeError::Failed(format!("{}: {e}", dir.display())))?;
+    let mut any_failed: Option<String> = None;
+    for e in rd.flatten() {
+        if p.cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let child = e.path();
+        let ft = e.file_type().ok();
+        let is_dir = ft.map(|t| t.is_dir()).unwrap_or(false);
+        let is_link = ft.map(|t| t.is_symlink()).unwrap_or(false);
+        if is_link {
+            continue; // never follow links
+        }
+        p.set_current(&child.to_string_lossy());
+        let r = if is_dir {
+            if set_format(&child, level).is_ok() {
+                note_done(p, &child);
+            }
+            squeeze_dir(&child, level, p, depth + 1)
+        } else {
+            squeeze_file(&child, level, p)
+        };
+        match r {
+            Ok(()) => {}
+            Err(SqueezeError::Skipped(_)) => {
+                p.files_skipped.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(SqueezeError::Failed(msg)) => {
+                if any_failed.is_none() {
+                    any_failed = Some(msg);
+                }
+            }
+        }
+    }
+    match any_failed {
+        Some(m) => Err(SqueezeError::Failed(m)),
+        None => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+fn squeeze_file(path: &Path, level: Level, p: &CompressProgress) -> Result<(), SqueezeError> {
+    let md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
+    if md.len() < level.min_size() {
+        return Err(SqueezeError::Skipped(format!("{}: too small for this level, skipped", path.display())));
+    }
+    if is_compressed(path) {
+        return Err(SqueezeError::Skipped(format!("{}: already compressed, kept as it is", path.display())));
+    }
+    let before = crate::scan::platform::info(&md, path).alloc;
+    set_format(path, level)?;
+    // Force the rewrite: setting the format alone does not recompress
+    // data that is already on disk. A short read+write of the same bytes
+    // (in place, same length) makes NTFS store them compressed.
+    rewrite_in_place(path, p)?;
+    let after_md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
+    let after = crate::scan::platform::info(&after_md, path).alloc;
+    if before > after {
+        p.saved.fetch_add(before - after, Ordering::Relaxed);
+    }
+    p.files_done.fetch_add(1, Ordering::Relaxed);
+    note_done(p, path);
+    Ok(())
+}
+
+/// Records a path that really changed, so the list can mark just that item.
+#[cfg(windows)]
+fn note_done(p: &CompressProgress, path: &Path) {
+    p.done_paths.lock().unwrap().push(path.to_string_lossy().into_owned());
+}
+
+#[cfg(windows)]
+fn unsqueeze(path: &Path, p: &CompressProgress) -> Result<(), SqueezeError> {
+    let md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
+    if md.file_type().is_symlink() {
+        return Err(SqueezeError::Skipped(format!("{}: link, skipped", path.display())));
+    }
+    if md.is_dir() {
+        if set_format_none(path).is_ok() {
+            note_done(p, path);
+        }
+        unsqueeze_dir(path, p, 0)
+    } else {
+        unsqueeze_file(path, p)
+    }
+}
+
+#[cfg(windows)]
+fn unsqueeze_dir(dir: &Path, p: &CompressProgress, depth: usize) -> Result<(), SqueezeError> {
+    if depth > 64 {
+        return Ok(());
+    }
+    let rd = std::fs::read_dir(dir).map_err(|e| SqueezeError::Failed(format!("{}: {e}", dir.display())))?;
+    let mut any_failed: Option<String> = None;
+    for e in rd.flatten() {
+        if p.cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let child = e.path();
+        let ft = e.file_type().ok();
+        if ft.map(|t| t.is_symlink()).unwrap_or(false) {
+            continue;
+        }
+        p.set_current(&child.to_string_lossy());
+        let r = if ft.map(|t| t.is_dir()).unwrap_or(false) {
+            if set_format_none(&child).is_ok() {
+                note_done(p, &child);
+            }
+            unsqueeze_dir(&child, p, depth + 1)
+        } else {
+            unsqueeze_file(&child, p)
+        };
+        match r {
+            Ok(()) => {}
+            Err(SqueezeError::Skipped(_)) => {
+                p.files_skipped.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(SqueezeError::Failed(msg)) => {
+                if any_failed.is_none() {
+                    any_failed = Some(msg);
+                }
+            }
+        }
+    }
+    match any_failed {
+        Some(m) => Err(SqueezeError::Failed(m)),
+        None => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+fn unsqueeze_file(path: &Path, p: &CompressProgress) -> Result<(), SqueezeError> {
+    if !is_compressed(path) {
+        return Err(SqueezeError::Skipped(format!("{}: not compressed", path.display())));
+    }
+    set_format_none(path)?;
+    rewrite_in_place(path, p)?;
+    p.files_done.fetch_add(1, Ordering::Relaxed);
+    note_done(p, path);
+    Ok(())
+}
+
+/// Reads the whole file and writes the same bytes back. On a compressed
+/// file NTFS stores the new write compressed; on a plain file it stores
+/// it plain. The length does not change and no copy is left behind.
+#[cfg(windows)]
+fn rewrite_in_place(path: &Path, p: &CompressProgress) -> Result<(), SqueezeError> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| {
+            if e.raw_os_error() == Some(32) || e.raw_os_error() == Some(33) {
+                SqueezeError::Skipped(format!("{}: in use by another program, skipped", path.display()))
+            } else {
+                SqueezeError::Failed(format!("{}: {e}", path.display()))
+            }
+        })?;
+    let mut buf = vec![0u8; 1 << 20];
+    f.seek(SeekFrom::Start(0)).map_err(|e| SqueezeError::Failed(e.to_string()))?;
+    loop {
+        if p.cancel.load(Ordering::Relaxed) {
+            return Err(SqueezeError::Skipped("stopped".into()));
+        }
+        let n = f.read(&mut buf).map_err(|e| SqueezeError::Failed(format!("{}: {e}", path.display())))?;
+        if n == 0 {
+            break;
+        }
+        if f.seek(SeekFrom::Current(-(n as i64))).is_err() {
+            break;
+        }
+        f.write_all(&buf[..n]).map_err(|e| SqueezeError::Failed(format!("{}: {e}", path.display())))?;
+        if f.seek(SeekFrom::Current(0)).is_err() {
+            break;
+        }
+        // After writing n bytes the cursor sits at the next unread byte.
+    }
+    f.flush().map_err(|e| SqueezeError::Failed(e.to_string()))?;
+    Ok(())
+}
+
+/// True when the file already carries the NTFS compressed attribute.
+#[cfg(windows)]
+fn is_compressed(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    std::fs::symlink_metadata(path)
+        .map(|md| md.file_attributes() & 0x800 != 0) // FILE_ATTRIBUTE_COMPRESSED
+        .unwrap_or(false)
+}
+
+/// `FSCTL_SET_COMPRESSION` with a u16 format (1 = default, 3/4/5 = XPRESS
+/// variants, 0 = none). Returns Err with the Windows error text.
+#[cfg(windows)]
+fn ioctl_set_compression(path: &Path, format: u16) -> Result<(), SqueezeError> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows_sys::Win32::System::Ioctl::FSCTL_SET_COMPRESSION;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+        let e = std::io::Error::last_os_error();
+        // 32/33 = sharing violation / lock violation: the file is in use.
+        return Err(match e.raw_os_error() {
+            Some(32) | Some(33) => SqueezeError::Skipped(format!("{}: in use by another program, skipped", path.display())),
+            _ => SqueezeError::Failed(format!("{}: {e}", path.display())),
+        });
+    }
+    let fmt = format;
+    let mut returned: u32 = 0;
+    let ok = unsafe {
+        windows_sys::Win32::System::IO::DeviceIoControl(
+            handle,
+            FSCTL_SET_COMPRESSION,
+            &fmt as *const u16 as *const std::ffi::c_void,
+            std::mem::size_of::<u16>() as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    let err = if ok == 0 { Some(std::io::Error::last_os_error()) } else { None };
+    unsafe {
+        windows_sys::Win32::Foundation::CloseHandle(handle);
+    }
+    match err {
+        None => Ok(()),
+        Some(e) => Err(match e.raw_os_error() {
+            // 17 = not same device, 50 = not supported here (FAT/exFAT),
+            // 1 = wrong function: the drive cannot do this.
+            Some(17) | Some(50) | Some(1) => SqueezeError::Failed(format!(
+                "{}: this drive does not support NTFS compression (needs NTFS or ReFS)",
+                path.display()
+            )),
+            Some(32) | Some(33) => SqueezeError::Skipped(format!("{}: in use by another program, skipped", path.display())),
+            _ => SqueezeError::Failed(format!("{}: {e}", path.display())),
+        }),
+    }
+}
+
+#[cfg(windows)]
+fn set_format(path: &Path, level: Level) -> Result<(), SqueezeError> {
+    ioctl_set_compression(path, level.format())
+}
+
+#[cfg(windows)]
+fn set_format_none(path: &Path) -> Result<(), SqueezeError> {
+    ioctl_set_compression(path, 0)
+}
+
+/// Appends one line per squeezed item to `compressed.log` next to the
+/// settings, so the user can look up later what was squeezed.
+fn log_compressed(level: Level, path: &str, size: u64) {
+    use std::io::Write as _;
+    let Some(dir) = crate::settings::config_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("compressed.log")) {
+        let _ = writeln!(f, "{secs} {} {size} {path}", level.label());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_have_stable_labels_and_formats() {
+        assert_eq!(Level::Over1Mb.index(), 0);
+        assert_eq!(Level::Over64Kb.index(), 1);
+        assert_eq!(Level::Over4Kb.index(), 2);
+        assert_eq!(Level::from_index(99), Level::Over64Kb);
+        // NTFS takes only LZNT1 for ordinary files.
+        assert_eq!(Level::Over1Mb.format(), 1);
+        assert_eq!(Level::Over64Kb.format(), 1);
+        assert_eq!(Level::Over4Kb.format(), 1);
+        assert_eq!(Level::Over1Mb.min_size(), 1 << 20);
+        assert_eq!(Level::Over64Kb.min_size(), 64 << 10);
+        assert_eq!(Level::Over4Kb.min_size(), 4 << 10);
+        for l in Level::ALL {
+            assert!(!l.label().is_empty());
+            assert!(!l.hint().is_empty());
+        }
+    }
+
+    /// Real disk test: each level must be accepted by NTFS on a plain
+    /// file, must save space, must keep the bytes, and must undo cleanly.
+    #[cfg(windows)]
+    #[test]
+    fn squeezes_and_restores_a_temp_folder() {
+        let dir = std::env::temp_dir().join(format!("sqd_compress_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // 2 MB, so every level takes it.
+        let data = b"the quick brown fox jumps over the lazy dog. ".repeat(45000);
+        let p = CompressProgress::default();
+        for level in Level::ALL {
+            let file = dir.join(format!("{}.txt", level.label()));
+            std::fs::write(&file, &data).unwrap();
+            let before = crate::scan::platform::info(&std::fs::symlink_metadata(&file).unwrap(), &file).alloc;
+            squeeze(&file, level, &p).expect("squeeze");
+            let after = crate::scan::platform::info(&std::fs::symlink_metadata(&file).unwrap(), &file).alloc;
+            assert!(is_compressed(&file), "{}: no compressed attribute", level.label());
+            assert!(after < before, "{}: no saving ({} -> {})", level.label(), before, after);
+            assert_eq!(std::fs::read(&file).unwrap(), data, "{}: content changed", level.label());
+            unsqueeze(&file, &p).expect("unsqueeze");
+            assert!(!is_compressed(&file), "{}: still compressed", level.label());
+            assert_eq!(std::fs::read(&file).unwrap(), data, "{}: content changed after undo", level.label());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder job reports only the paths that really changed: a file that
+    /// is too small is skipped and keeps no mark.
+    #[cfg(windows)]
+    #[test]
+    fn folder_job_reports_only_changed_paths() {
+        let dir = std::env::temp_dir().join(format!("sqd_compress_paths_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let big = dir.join("sub").join("big.txt");
+        let tiny = dir.join("sub").join("tiny.txt");
+        std::fs::write(&big, b"the quick brown fox jumps over the lazy dog. ".repeat(45000)).unwrap();
+        std::fs::write(&tiny, b"hello").unwrap();
+        let p = CompressProgress::default();
+        squeeze(&dir, Level::Over64Kb, &p).expect("squeeze folder");
+        let done = p.done_paths.lock().unwrap().clone();
+        assert!(done.iter().any(|d| d.ends_with("big.txt")), "big file not reported: {done:?}");
+        assert!(done.iter().any(|d| d.ends_with("sub")), "folder not reported: {done:?}");
+        assert!(!done.iter().any(|d| d.ends_with("tiny.txt")), "tiny file reported: {done:?}");
+        assert!(is_compressed(&big));
+        assert!(!is_compressed(&tiny));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn progress_fraction_is_clamped() {
+        let p = CompressProgress::default();
+        assert_eq!(p.fraction(), 0.0);
+        p.total_bytes.store(200, Ordering::Relaxed);
+        p.done_bytes.store(50, Ordering::Relaxed);
+        assert_eq!(p.fraction(), 0.25);
+        p.done_bytes.store(999, Ordering::Relaxed);
+        assert_eq!(p.fraction(), 1.0);
+    }
+}

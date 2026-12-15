@@ -439,6 +439,9 @@ pub enum Icon {
     Expand,
     /// Four-point star: the AI assistant.
     Sparkle,
+
+    /// Two arrows squeezing inward: compress in place.
+    Compress,
 }
 
 pub fn draw_icon(p: &Painter, icon: Icon, r: Rect, c: Color32) {
@@ -588,6 +591,15 @@ pub fn draw_icon(p: &Painter, icon: Icon, r: Rect, c: Color32) {
                 c,
                 Stroke::NONE,
             ));
+        }
+        Icon::Compress => {
+            // two bars, arrows squeezing inward
+            p.line(vec![at(-0.6, -0.6), at(0.6, -0.6)], st);
+            p.line(vec![at(0.0, -0.55), at(0.0, -0.05)], st);
+            p.line(vec![at(-0.3, -0.3), at(0.0, -0.02), at(0.3, -0.3)], st);
+            p.line(vec![at(-0.6, 0.6), at(0.6, 0.6)], st);
+            p.line(vec![at(0.0, 0.55), at(0.0, 0.05)], st);
+            p.line(vec![at(-0.3, 0.3), at(0.0, 0.02), at(0.3, 0.3)], st);
         }
         Icon::Acorn => acorn(p, ctr, s, c, None),
     }

@@ -19,6 +19,7 @@ mod ai;
 mod localai;
 mod advisor;
 mod cli;
+mod compress;
 mod delete;
 mod disks;
 mod dupes;

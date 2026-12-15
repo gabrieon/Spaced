@@ -223,6 +223,8 @@ pub fn tr_phase(phase: &str) -> String {
         "Securely erasing" => tr("Securely erasing"),
         "Deleting on server" => tr("Deleting on server"),
         "Deleting from cloud" => tr("Deleting from cloud"),
+        "Compressing" => tr("Compressing"),
+        "Turning compression off" => tr("Turning compression off"),
         other => return other.to_string(),
     }
     .to_string()

@@ -8,6 +8,8 @@ use super::theme::{self, Theme};
 
 use super::widgets;
 
+use crate::compress::{self, CompressProgress};
+
 use crate::delete::{self, DeleteProgress};
 
 use crate::disks::{self, Volume};
@@ -132,6 +134,9 @@ pub struct Session {
 
     pub delete: Option<Arc<DeleteProgress>>,
 
+    /// Running compression job (files stay; only their on-disk size shrinks).
+    pub compress: Option<Arc<CompressProgress>>,
+
     pub intro: bool,
 
     pub was_done: bool,
@@ -234,6 +239,8 @@ impl Session {
             refreshing: Arc::new(AtomicBool::new(false)),
 
             delete: None,
+
+            compress: None,
 
             intro: true,
 
@@ -439,6 +446,14 @@ pub struct DeleteItem {
 
 }
 
+pub struct CompressItem {
+    pub node: u32,
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    pub verdict: Verdict,
+}
+
 #[derive(Clone)]
 
 pub enum RcloneState {
@@ -490,6 +505,11 @@ pub enum Modal {
     CloudAccount(Box<super::cloud::AccountForm>),
 
     ConfirmDelete { session: usize, items: Vec<DeleteItem>, mode: usize, backup_folder: String, backup_remote: String, ack: bool, secure: bool },
+
+    /// Squeeze collected files in place (Windows). `level` is `compress::Level::index`.
+    ConfirmCompress { session: usize, items: Vec<CompressItem>, level: usize, uncompress: bool },
+
+    Compressing { session: usize, finished_at: Option<Instant>, uncompress: bool },
 
     Deleting { session: usize, finished_at: Option<Instant> },
 
@@ -693,7 +713,9 @@ pub struct App {
 
     pub dupes: Option<super::dupes::DupesUi>,
 
+    pub compress: Option<Arc<CompressProgress>>,
 
+    pub compress_level: usize,
 
 }
 
@@ -1070,6 +1092,9 @@ impl App {
 
             dupes: None,
 
+            compress: None,
+
+            compress_level: 1,
 
             settings,
 
@@ -1486,6 +1511,12 @@ impl App {
 
             s.progress.cancel.store(true, Ordering::Relaxed);
 
+            // A squeeze in flight stops at the next file. Files already
+            // squeezed stay squeezed; nothing is lost.
+            if let Some(job) = &s.compress {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
+
         }
 
         self.sessions.remove(i);
@@ -1642,6 +1673,61 @@ impl App {
 
             }
 
+            // compression progress: refresh sizes, never remove the nodes
+            if let Some(d) = &s.compress {
+                let done: Vec<u32> = std::mem::take(&mut *d.squeezed.lock().unwrap());
+                // Paths that really changed: skipped files are not in here.
+                let changed: Vec<String> = std::mem::take(&mut *d.done_paths.lock().unwrap());
+                if !done.is_empty() || !changed.is_empty() {
+                    // A squeeze marks the items, a "stop" clears the mark.
+                    let on = !d.uncompress.load(Ordering::Relaxed);
+                    // Read the new on-disk size of every changed file, so the
+                    // rows match the disk at once, also inside a folder.
+                    let fresh: Vec<(u32, u64)> = {
+                        let t = s.tree.read().unwrap();
+                        changed
+                            .iter()
+                            .filter_map(|path| {
+                                let md = std::fs::symlink_metadata(path).ok()?;
+                                if md.is_dir() {
+                                    return None;
+                                }
+                                let (n, exact) = t.find_path(path);
+                                if !exact || !t.is_alive(n) {
+                                    return None;
+                                }
+                                Some((n, crate::scan::platform::info(&md, std::path::Path::new(path)).alloc))
+                            })
+                            .collect()
+                    };
+                    {
+                        let mut t = s.tree.write().unwrap();
+                        for path in &changed {
+                            let (n, exact) = t.find_path(path);
+                            if exact && t.is_alive(n) {
+                                t.set_compressed(n, on);
+                            }
+                        }
+                        for (n, now) in fresh {
+                            if t.is_alive(n) {
+                                let was = t.get(n).size;
+                                if was != now {
+                                    let delta = now as i64 - was as i64;
+                                    t.get_mut(n).size = now;
+                                    let mut cur = t.get(n).parent;
+                                    while cur != crate::tree::NONE {
+                                        let node = t.get_mut(cur);
+                                        node.size = (node.size as i64 + delta).max(0) as u64;
+                                        cur = node.parent;
+                                    }
+                                }
+                            }
+                        }
+                        t.version += 1;
+                    }
+                }
+            }
+
             // deletion progress
 
             if let Some(d) = &s.delete {
@@ -1718,8 +1804,41 @@ impl App {
 
     }
 
-    pub fn start_delete(&mut self, session: usize, items: Vec<DeleteItem>, mode: delete::Mode) {
+    pub fn start_compress(&mut self, session: usize, items: Vec<CompressItem>, level: compress::Level, uncompress: bool) {
+        let Some(s) = self.sessions.get_mut(session) else { return };
+        let demo = matches!(s.source(), Source::Demo);
+        let list: Vec<compress::Item> = items
+            .into_iter()
+            .filter(|i| !i.verdict.is_forbidden())
+            .map(|i| compress::Item { node: i.node, path: i.path, size: i.size })
+            .collect();
+        let job = if demo {
+            // Demo data is not on this disk: show the finished look only.
+            let p = Arc::new(CompressProgress::default());
+            let total: u64 = list.iter().map(|i| i.size).sum();
+            p.total_bytes.store(total, Ordering::Relaxed);
+            p.total_items.store(list.len() as u64, Ordering::Relaxed);
+            p.done_bytes.store(total, Ordering::Relaxed);
+            p.done_items.store(list.len() as u64, Ordering::Relaxed);
+            p.files_done.store(list.len() as u64, Ordering::Relaxed);
+            p.saved.store(total / 2, Ordering::Relaxed);
+            // Fake data: only the look of the finished job is shown.
+            *p.squeezed.lock().unwrap() = list.iter().map(|i| i.node).collect();
+            *p.done_paths.lock().unwrap() = list.iter().map(|i| i.path.clone()).collect();
+            *p.phase.lock().unwrap() = if uncompress { "Turning compression off".into() } else { "Compressing".into() };
+            p.finished.store(true, Ordering::Relaxed);
+            p
+        } else if uncompress {
+            compress::start_off(list)
+        } else {
+            compress::start(list, level)
+        };
+        self.compress = Some(job.clone());
+        s.compress = Some(job);
+        self.open_modal(Modal::Compressing { session, finished_at: None, uncompress });
+    }
 
+    pub fn start_delete(&mut self, session: usize, items: Vec<DeleteItem>, mode: delete::Mode) {
         let Some(s) = self.sessions.get_mut(session) else { return };
 
         let (source, root) = {
@@ -1977,7 +2096,7 @@ impl eframe::App for App {
             self.open_modal(Modal::Shortcuts);
         }
 
-        if open_settings && !matches!(self.modal, Some(Modal::Deleting { .. } | Modal::DupesRemoving { .. }) | Some(Modal::Settings)) {
+        if open_settings && !matches!(self.modal, Some(Modal::Deleting { .. } | Modal::Compressing { .. } | Modal::DupesRemoving { .. }) | Some(Modal::Settings)) {
 
             self.ctx_menu = None;
 
@@ -1993,7 +2112,7 @@ impl eframe::App for App {
 
                 self.ctx_menu = None;
 
-            } else if self.modal.as_ref().is_some_and(|m| !matches!(m, Modal::Deleting { .. } | Modal::DupesRemoving { .. })) {
+            } else if self.modal.as_ref().is_some_and(|m| !matches!(m, Modal::Deleting { .. } | Modal::Compressing { .. } | Modal::DupesRemoving { .. })) {
 
                 self.modal = None;
 

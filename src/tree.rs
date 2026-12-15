@@ -36,6 +36,7 @@ pub const F_DONE: u8 = 1; // directory fully listed
 pub const F_DENIED: u8 = 2; // permission denied / unreadable
 pub const F_DETACHED: u8 = 4; // removed from the tree (tombstone)
 pub const F_EXPANDABLE: u8 = 8; // SmallFiles node that can be expanded from disk
+pub const F_COMPRESSED: u8 = 16; // stored compressed on disk (NTFS attribute)
 
 #[derive(Clone, Debug)]
 pub struct Node {
@@ -54,6 +55,10 @@ pub struct Node {
 impl Node {
     pub fn denied(&self) -> bool {
         self.flags & F_DENIED != 0
+    }
+    /// Stored compressed on disk, or marked so that new files inside are.
+    pub fn compressed(&self) -> bool {
+        self.flags & F_COMPRESSED != 0
     }
 }
 
@@ -215,6 +220,21 @@ impl Tree {
 
     pub fn find_child(&self, id: u32, name: &str) -> Option<u32> {
         self.children(id).find(|c| &*self.get(*c).name == name)
+    }
+
+    /// Sets or clears the compressed mark on one node. Only items that really
+    /// changed get the mark; skipped files keep their old state.
+    pub fn set_compressed(&mut self, id: u32, on: bool) {
+        if id == NONE || id as usize >= self.nodes.len() {
+            return;
+        }
+        let node = &mut self.nodes[id as usize];
+        if on {
+            node.flags |= F_COMPRESSED;
+        } else {
+            node.flags &= !F_COMPRESSED;
+        }
+        self.version += 1;
     }
 
     /// Unlinks a node from its parent and subtracts its size from the ancestors.

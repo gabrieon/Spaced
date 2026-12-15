@@ -5,6 +5,7 @@
 
 mod agent;
 mod cli;
+mod compress;
 mod delete;
 #[cfg(unix)]
 mod ipc;

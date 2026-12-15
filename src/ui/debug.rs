@@ -15,8 +15,11 @@
 //!   compares these, and `SQD_DUPES_SELECT=1` opens the biggest set once done
 //! * `SQD_UPDATE=available|downloading|ready` fake an update, to see the button
 //!   and the update window; `SQD_UPDATE_NOTES=<file>` gives its release notes
+//! * `SQD_CTX=<row>`         open the right-click menu on that row of the list
+//! * `SQD_ENTER=1`           step into the first folder of the list
 
-use super::app::{App, Modal, Target};
+use super::app::{App, CtxMenu, Modal, Target};
+use super::sunburst::View;
 use eframe::egui;
 use std::path::PathBuf;
 
@@ -29,6 +32,8 @@ pub struct Debug {
     pending: bool,
     modal_done: bool,
     collect_done: bool,
+    ctx_done: bool,
+    enter_done: bool,
 }
 
 impl Debug {
@@ -109,9 +114,49 @@ impl App {
                             self.start_delete(0, items, crate::delete::Mode::Permanent);
                         }
                     }
+                    // Test-only auto compress, restricted to fake folders.
+                    if fake && std::env::var("SQD_AUTOCOMPRESS").is_ok() {
+                        self.open_compress_confirm(0, false);
+                        if let Some(Modal::ConfirmCompress { session, items, level, uncompress }) = self.modal.take() {
+                            self.start_compress(session, items, crate::compress::Level::from_index(level), uncompress);
+                        }
+                    }
                 }
             } else if std::env::var("SQD_COLLECT").is_err() {
                 self.debug.collect_done = true;
+            }
+        }
+        // Test-only: open the right-click menu on row N of the visible list.
+        if !self.debug.ctx_done && self.modal.is_none() && self.ctx_menu.is_none() {
+            if let Ok(k) = std::env::var("SQD_CTX") {
+                let k: usize = k.parse().unwrap_or(0);
+                let node = self.sessions.first().filter(|s| s.progress.is_done()).and_then(|s| {
+                    let t = s.tree.read().unwrap();
+                    t.sorted_children(s.panel_view.node).get(k).copied()
+                });
+                if let Some(node) = node {
+                    self.debug.ctx_done = true;
+                    self.ctx_menu = Some(CtxMenu { session: 0, node, pos: egui::pos2(860.0, 280.0), opened: std::time::Instant::now() });
+                }
+            }
+        }
+        // Test-only: step into the first folder, to see the rows inside it.
+        if !self.debug.enter_done && std::env::var_os("SQD_ENTER").is_some() {
+            if let Some(s) = self.sessions.first() {
+                let ready = s.progress.is_done()
+                    && s.compress.as_ref().is_none_or(|d| d.finished.load(std::sync::atomic::Ordering::Relaxed));
+                let first = if ready {
+                    let t = s.tree.read().unwrap();
+                    t.sorted_children(s.panel_view.node).into_iter().find(|c| t.get(*c).kind == crate::tree::Kind::Dir)
+                } else {
+                    None
+                };
+                if let Some(n) = first {
+                    self.debug.enter_done = true;
+                    if let Some(s) = self.sessions.first_mut() {
+                        s.navigate(View::node(n));
+                    }
+                }
             }
         }
         if std::env::var_os("SQD_DUPES_SELECT").is_some() {
@@ -174,6 +219,11 @@ impl App {
                 Ok("delete") => {
                     if !self.sessions.is_empty() {
                         self.open_delete_confirm(0)
+                    }
+                }
+                Ok("compress") => {
+                    if !self.sessions.is_empty() {
+                        self.open_compress_confirm(0, false)
                     }
                 }
                 _ => {}

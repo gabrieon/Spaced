@@ -11,6 +11,8 @@ pub struct EntryInfo {
     pub dev: u64,
     /// (dev, inode) when the file has more than one hard link.
     pub hardlink: Option<(u64, u64)>,
+    /// Stored compressed on disk (the NTFS compressed attribute).
+    pub compressed: bool,
 }
 
 #[cfg(unix)]
@@ -23,7 +25,7 @@ pub fn entry_info(md: &Metadata) -> EntryInfo {
     #[cfg(not(target_os = "macos"))]
     let alloc = md.blocks() * 512;
     let hardlink = if !md.is_dir() && md.nlink() > 1 { Some((md.dev(), md.ino())) } else { None };
-    EntryInfo { alloc, dev: md.dev(), hardlink }
+    EntryInfo { alloc, dev: md.dev(), hardlink, compressed: false }
 }
 
 #[cfg(windows)]
@@ -46,7 +48,7 @@ pub fn entry_info_path(md: &Metadata, path: &Path) -> EntryInfo {
         // Round up to the typical 4 KiB cluster; tiny files may live in the MFT.
         if len <= 700 { 0 } else { (len + 4095) & !4095 }
     };
-    EntryInfo { alloc, dev: 0, hardlink: None }
+    EntryInfo { alloc, dev: 0, hardlink: None, compressed: attrs & COMPRESSED != 0 }
 }
 
 #[cfg(windows)]
@@ -78,7 +80,7 @@ pub fn info(md: &Metadata, path: &Path) -> EntryInfo {
     }
     #[cfg(not(any(unix, windows)))]
     {
-        EntryInfo { alloc: md.len(), dev: 0, hardlink: None }
+        EntryInfo { alloc: md.len(), dev: 0, hardlink: None, compressed: false }
     }
 }
 

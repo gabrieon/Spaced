@@ -1,6 +1,6 @@
 //! The chart screen: breadcrumb, sunburst, side list and the collector.
 
-use super::app::{App, CtxMenu, DeleteItem, Modal, Screen, Target};
+use super::app::{App, CompressItem, CtxMenu, DeleteItem, Modal, Screen, Target};
 use super::fx::Drag;
 use super::shader;
 use super::sunburst::{self, Geometry, SegKind, SegStyle, View};
@@ -644,6 +644,7 @@ impl App {
             kind: Kind,
             denied: bool,
             collected: bool,
+            compressed: bool,
         }
         let rows: Vec<Row> = kids[..show]
             .iter()
@@ -653,7 +654,16 @@ impl App {
                     Kind::Dir | Kind::File => theme.wheel_at(0.0),
                     _ => theme.neutral,
                 });
-                Row { node: c, label: node_label(&t, c), size: n.size, color, kind: n.kind, denied: n.denied(), collected: s.is_collected(&t, c) }
+                Row {
+                    node: c,
+                    label: node_label(&t, c),
+                    size: n.size,
+                    color,
+                    kind: n.kind,
+                    denied: n.denied(),
+                    collected: s.is_collected(&t, c),
+                    compressed: n.compressed(),
+                }
             })
             .collect();
         let more = if overflow {
@@ -703,7 +713,11 @@ impl App {
             let tc = if r.collected { theme.text_faint } else if matches!(r.kind, Kind::SmallFiles | Kind::Hidden | Kind::Mount) { theme.text_dim } else { theme.text };
             let sz = fmt_size(r.size);
             let sw = p.layout_no_wrap(sz.clone(), bold(12.5), theme.text).size().x;
-            let lw = rr.width() - 44.0 - sw - 12.0 - if r.denied { 60.0 } else { 0.0 };
+            // A short mark says the item is stored compressed already.
+            let tag = r.compressed.then(|| tr("Compressed"));
+            let tag_w = tag.map(|t| p.layout_no_wrap(t.to_string(), font(11.0), theme.text).size().x + 10.0).unwrap_or(0.0);
+            let acorn_w = if r.collected { 18.0 } else { 0.0 };
+            let lw = rr.width() - 44.0 - sw - 12.0 - tag_w - acorn_w - if r.denied { 60.0 } else { 0.0 };
             let lbl = widgets::truncate(p, &r.label, &font(13.0), lw);
             p.text(Pos2::new(rr.left() + 30.0, rr.center().y - 1.0), Align2::LEFT_CENTER, lbl, font(13.0), tc);
             if r.denied {
@@ -711,6 +725,10 @@ impl App {
             }
             if r.collected {
                 widgets::draw_icon(p, Icon::Acorn, Rect::from_center_size(Pos2::new(rr.right() - 16.0 - sw - 14.0, rr.center().y - 1.0), Vec2::splat(12.0)), theme.warn);
+            }
+            if let Some(t) = tag {
+                let x = rr.right() - 16.0 - sw - 10.0 - acorn_w;
+                p.text(Pos2::new(x, rr.center().y - 1.0), Align2::RIGHT_CENTER, t, font(11.0), theme.accent);
             }
             p.text(Pos2::new(rr.right() - 12.0, rr.center().y - 1.0), Align2::RIGHT_CENTER, sz, bold(12.5), lerp_color(theme.text_dim, theme.text, h));
             if resp.drag_started() && !matches!(r.kind, Kind::Hidden | Kind::Mount) {
@@ -796,6 +814,8 @@ impl App {
         let over = self.drag.as_ref().is_some_and(|d| d.over_bin);
         let deleting = self.sessions[si].delete.as_ref().is_some_and(|d| !d.finished.load(Ordering::Relaxed));
         let count = self.sessions[si].collector.len();
+        // Compress is Windows-only (NTFS/ReFS). Hide it elsewhere.
+        let show_compress = cfg!(windows) && matches!(self.sessions[si].source(), crate::tree::Source::Local);
         let size = self.sessions[si].collected_size();
         self.bin_bounce = (self.bin_bounce - self.dt * 2.5).max(0.0);
         let dg = ui.ctx().animate_bool_with_time(Id::new("bin-drag"), dragging, 0.2);
@@ -806,7 +826,8 @@ impl App {
         self.bin_rect = r;
 
         let id = Id::new(("collector", si));
-        let resp = ui.interact(Rect::from_min_max(r.min, Pos2::new(r.right() - 118.0, r.bottom())), id, Sense::click());
+        let btn_room = if show_compress { 230.0 } else { 118.0 };
+        let resp = ui.interact(Rect::from_min_max(r.min, Pos2::new(r.right() - btn_room, r.bottom())), id, Sense::click());
         let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.12);
         let p = ui.painter();
         if dg > 0.0 {
@@ -820,13 +841,15 @@ impl App {
         let tx = r.left() + 20.0;
         if count == 0 {
             let msg = if dragging { tr("Drop here to collect") } else { tr("Drag slices or rows here to collect them") };
-            let m = widgets::truncate(p, msg, &font(12.5), r.width() - 150.0);
+            let m = widgets::truncate(p, msg, &font(12.5), r.width() - btn_room - 32.0);
             p.text(Pos2::new(tx, r.center().y), Align2::LEFT_CENTER, m, font(12.5), if dragging { theme.warn } else { theme.text_dim });
         } else {
             p.text(Pos2::new(tx, r.center().y - 8.0), Align2::LEFT_CENTER, fmt_size(size), display(16.0), theme.text);
             p.text(Pos2::new(tx, r.center().y + 11.0), Align2::LEFT_CENTER, if count == 1 { tr("collected · 1 item").to_string() } else { trf("collected · {count} items", &[("count", &count)]) }, font(11.5), theme.text_dim);
         }
         let btn = Rect::from_min_size(Pos2::new(r.right() - 112.0, r.center().y - 16.0), Vec2::new(100.0, 32.0));
+        // Compress sits left of Delete, and only where it can work.
+        let cbtn = show_compress.then(|| Rect::from_min_size(Pos2::new(r.right() - 224.0, r.center().y - 16.0), Vec2::new(106.0, 32.0)));
         let undo: Option<Vec<u32>> = if count == 0 {
             self.collector_undo
                 .as_ref()
@@ -843,6 +866,12 @@ impl App {
             if del.clicked() {
                 self.open_delete_confirm(si);
             }
+        }
+        if let Some(cb) = cbtn {
+            if widgets::button_ex(ui, cb, id.with("zip"), tr("Compress"), Some(Icon::Compress), BtnStyle::Subtle, &theme, count > 0 && !deleting).clicked() {
+                self.open_compress_confirm(si, false);
+            }
+            self.mark("compress", cb);
         }
         self.mark("delete", btn);
         self.mark("bin", r);
@@ -878,9 +907,9 @@ impl App {
         let foot = 8.0;
         let count = items.len();
         let head = if count == 1 {
-            tr("Collected for deletion · 1 item").to_string()
+            tr("Collected · 1 item").to_string()
         } else {
-            trf("Collected for deletion · {count} items", &[("count", &count)])
+            trf("Collected · {count} items", &[("count", &count)])
         };
         // Every collected item is in the list: it scrolls when there are many.
         let max_h = (anchor.top() - 30.0).max(180.0);
@@ -973,6 +1002,36 @@ impl App {
         self.open_modal(Modal::ConfirmDelete { session: si, items, mode: if local { 0 } else { 1 }, backup_folder, backup_remote, ack: false, secure: false });
     }
 
+    /// Opens the compress dialog for the collected items. The files stay
+    /// where they are. `uncompress` turns compression off again.
+    pub fn open_compress_confirm(&mut self, si: usize, uncompress: bool) {
+        let nodes = self.sessions[si].collector.clone();
+        self.open_compress_confirm_nodes(si, &nodes, uncompress);
+    }
+
+    /// The same dialog for a given set of nodes (the right-click menu).
+    pub fn open_compress_confirm_nodes(&mut self, si: usize, nodes: &[u32], uncompress: bool) {
+        let s = &self.sessions[si];
+        let t = s.tree.read().unwrap();
+        let rules = match &t.source {
+            crate::tree::Source::Local => Rules::current(),
+            _ => Rules::for_os(Os::Linux, None),
+        };
+        let items: Vec<CompressItem> = nodes
+            .iter()
+            .filter(|n| t.is_alive(**n))
+            .map(|n| {
+                let path = t.path(*n);
+                let verdict = rules.check(&path);
+                CompressItem { node: *n, name: node_label(&t, *n), size: t.get(*n).size, path, verdict }
+            })
+            .collect();
+        drop(t);
+        self.bin_open = false;
+        let level = self.compress_level;
+        self.open_modal(Modal::ConfirmCompress { session: si, items, level, uncompress });
+    }
+
     pub fn context_menu_ui(&mut self, ctx: &egui::Context) {
         let Some(m) = &self.ctx_menu else { return };
         let (si, node, pos, opened) = (m.session, m.node, m.pos, m.opened);
@@ -981,13 +1040,13 @@ impl App {
             self.ctx_menu = None;
             return;
         };
-        let (path, kind, local, name, enter) = {
+        let (path, kind, local, name, enter, compressed) = {
             let t = s.tree.read().unwrap();
             if !t.is_alive(node) {
                 self.ctx_menu = None;
                 return;
             }
-            (t.path(node), t.get(node).kind, t.source.is_local(), node_label(&t, node), t.can_enter(node))
+            (t.path(node), t.get(node).kind, t.source.is_local(), node_label(&t, node), t.can_enter(node), t.get(node).compressed())
         };
         let mut items: Vec<(&str, Icon, u8)> = Vec::new();
         if enter {
@@ -1003,6 +1062,15 @@ impl App {
         }
         if !matches!(kind, Kind::Hidden | Kind::Mount) {
             items.push((tr("Collect for deletion"), Icon::Acorn, 4));
+        }
+        // In-place compression is Windows-only, on a real local disk.
+        if cfg!(windows) && local && !matches!(kind, Kind::Hidden | Kind::Mount) {
+            // One action per item: undo only where the mark is, squeeze elsewhere.
+            if compressed {
+                items.push((tr("Stop compressing"), Icon::Compress, 6));
+            } else {
+                items.push((tr("Compress with SquirrelDisk"), Icon::Compress, 5));
+            }
         }
         if items.is_empty() {
             self.ctx_menu = None;
@@ -1059,6 +1127,8 @@ impl App {
                         self.bin_bounce = 1.0;
                     }
                 }
+                5 => self.open_compress_confirm_nodes(si, &[node], false),
+                6 => self.open_compress_confirm_nodes(si, &[node], true),
                 _ => {}
             }
             return;

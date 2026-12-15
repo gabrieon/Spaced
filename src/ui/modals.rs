@@ -111,6 +111,8 @@ impl App {
             Modal::ConfirmDelete { session, items, mode, backup_folder, backup_remote, ack, secure } => {
                 self.confirm_delete_modal(ctx, session, items, mode, backup_folder, backup_remote, ack, secure)
             }
+            Modal::ConfirmCompress { session, items, level, uncompress } => self.confirm_compress_modal(ctx, session, items, level, uncompress),
+            Modal::Compressing { session, finished_at, uncompress } => self.compressing_modal(ctx, session, finished_at, uncompress),
             Modal::Deleting { session, finished_at } => self.deleting_modal(ctx, session, finished_at),
             Modal::Error { title: t, message } => self.error_modal(ctx, t, message),
             Modal::SshAuth { host, path, secret, retry } => self.ssh_auth_modal(ctx, host, path, secret, retry),
@@ -1586,6 +1588,214 @@ impl App {
             return None;
         }
         Some(Modal::Deleting { session, finished_at })
+    }
+
+    fn confirm_compress_modal(
+        &mut self,
+        ctx: &egui::Context,
+        session: usize,
+        items: Vec<super::app::CompressItem>,
+        mut level: usize,
+        uncompress: bool,
+    ) -> Option<Modal> {
+        let theme = self.theme.clone();
+        let ok_items: Vec<&super::app::CompressItem> = items.iter().filter(|i| !i.verdict.is_forbidden()).collect();
+        let total: u64 = ok_items.iter().map(|i| i.size).sum();
+        let rows = items.len().min(4);
+        let mut close = false;
+        let mut confirm = false;
+        let height = 330.0 + rows as f32 * 44.0;
+        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(620.0, height), &theme, |ui, card| {
+            let n = ok_items.len();
+            let t = if uncompress {
+                tr("Stop compressing these files?").to_string()
+            } else if n == 1 {
+                tr("Compress 1 item?").to_string()
+            } else {
+                trf("Compress {count} items?", &[("count", &n)])
+            };
+            let sub = if uncompress {
+                tr("They go back to their normal size on disk").to_string()
+            } else {
+                trf("Up to {size} can be saved", &[("size", &fmt_size(total))])
+            };
+            title(ui, card, &t, Some(&sub), &theme);
+            close = close_button(ui, card, &theme);
+            let x0 = card.left() + 28.0;
+            let w = card.width() - 56.0;
+            let mut y = card.top() + 92.0;
+            for it in items.iter().take(4) {
+                let r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 40.0));
+                let p = ui.painter();
+                let (icon, col, note) = match &it.verdict {
+                    Verdict::Ok => (Icon::Check, theme.ok, None),
+                    Verdict::Caution(why) => (Icon::Warning, theme.warn, Some(tr_reason(why))),
+                    Verdict::Forbidden(why) => (Icon::Shield, theme.danger, Some(trf("protected, will be skipped: {reason}", &[("reason", &tr_reason(why))]))),
+                };
+                p.rect_filled(r, cr(10.0), with_alpha(theme.bg_bottom, 0.45));
+                widgets::draw_icon(p, icon, Rect::from_center_size(Pos2::new(r.left() + 18.0, r.center().y), Vec2::splat(14.0)), col);
+                let lw = w - 150.0;
+                p.text(Pos2::new(r.left() + 36.0, r.top() + 13.0), Align2::LEFT_CENTER, widgets::truncate(p, &it.name, &bold(12.5), lw), bold(12.5), if it.verdict.is_forbidden() { theme.text_faint } else { theme.text });
+                let second = note.unwrap_or_else(|| it.path.clone());
+                p.text(Pos2::new(r.left() + 36.0, r.top() + 28.0), Align2::LEFT_CENTER, widgets::truncate(p, &second, &font(11.0), lw), font(11.0), if it.verdict == Verdict::Ok { theme.text_faint } else { col });
+                p.text(Pos2::new(r.right() - 12.0, r.center().y), Align2::RIGHT_CENTER, fmt_size(it.size), bold(12.5), theme.text_dim);
+                y += 44.0;
+            }
+            if items.len() > 4 {
+                ui.painter().text(Pos2::new(x0 + 4.0, y), Align2::LEFT_TOP, trf("and {count} more…", &[("count", &(items.len() - 4))]), font(12.0), theme.text_faint);
+                y += 20.0;
+            }
+            y += 6.0;
+            if !uncompress {
+                ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("Which files to squeeze"), bold(12.0), theme.text_dim);
+                y += 22.0;
+                let gap = 10.0;
+                let cw = (w - gap * 2.0) / 3.0;
+                for (k, lv) in crate::compress::Level::ALL.iter().enumerate() {
+                    let r = Rect::from_min_size(Pos2::new(x0 + k as f32 * (cw + gap), y), Vec2::new(cw, 84.0));
+                    let id = Id::new(("clevel", k));
+                    let resp = ui.interact(r, id, Sense::click());
+                    let sel = level == lv.index();
+                    let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.1);
+                    let p = ui.painter();
+                    p.rect_filled(r, cr(12.0), if sel { with_alpha(theme.accent, 0.16) } else { lerp_color(theme.bg_bottom, theme.surface_hi, h) });
+                    p.rect_stroke(r, cr(12.0), Stroke::new(if sel { 2.0 } else { 1.0 }, if sel { theme.accent } else { theme.m3_outline_variant }), egui::StrokeKind::Inside);
+                    p.text(r.left_top() + Vec2::new(12.0, 16.0), Align2::LEFT_CENTER, tr(lv.label()), bold(13.0), theme.text);
+                    let hint = p.layout(tr(lv.hint()).to_string(), font(11.0), theme.text_dim, r.width() - 24.0);
+                    p.galley(r.left_top() + Vec2::new(12.0, 28.0), hint, theme.text_dim);
+                    if resp.clicked() {
+                        level = lv.index();
+                    }
+                }
+                y += 96.0;
+            }
+            let note = if uncompress {
+                tr("The files get bigger on disk again. Their content does not change.")
+            } else {
+                tr("Files keep their names and content. Nothing is deleted. Windows expands them when a program opens them.")
+            };
+            wrapped(ui, Pos2::new(x0, y), w, note, font(11.5), theme.text_faint);
+            let label = if uncompress { tr("Stop compressing") } else { tr("Compress files") };
+            let b = Rect::from_min_size(Pos2::new(card.right() - 210.0, card.bottom() - 58.0), Vec2::new(182.0, 38.0));
+            mark("zip-go", b);
+            confirm = widgets::button_ex(ui, b, Id::new("zip-go"), label, Some(Icon::Compress), BtnStyle::Primary, &theme, !ok_items.is_empty()).clicked();
+            let c = Rect::from_min_size(Pos2::new(card.right() - 320.0, card.bottom() - 58.0), Vec2::new(100.0, 38.0));
+            close |= widgets::button(ui, c, Id::new("zip-cancel"), tr("Cancel"), None, BtnStyle::Ghost, &theme).clicked();
+        });
+        if confirm {
+            self.compress_level = level;
+            self.start_compress(session, items, crate::compress::Level::from_index(level), uncompress);
+            return None; // start_compress opened the progress modal
+        }
+        if close || bd {
+            None
+        } else {
+            Some(Modal::ConfirmCompress { session, items, level, uncompress })
+        }
+    }
+
+    fn compressing_modal(&mut self, ctx: &egui::Context, session: usize, mut finished_at: Option<Instant>, uncompress: bool) -> Option<Modal> {
+        let theme = self.theme.clone();
+        let Some(job) = self.sessions.get(session).and_then(|s| s.compress.clone()) else { return None };
+        let finished = job.finished.load(Ordering::Relaxed);
+        if finished && finished_at.is_none() {
+            finished_at = Some(Instant::now());
+            if job.saved.load(Ordering::Relaxed) > 0 {
+                self.sfx(Sfx::Done);
+            }
+        }
+        let frac = job.fraction();
+        let saved = job.saved.load(Ordering::Relaxed);
+        let total = job.total_bytes.load(Ordering::Relaxed);
+        let done = job.done_bytes.load(Ordering::Relaxed);
+        let errors = job.errors.lock().unwrap().clone();
+        let phase = job.phase.lock().unwrap().clone();
+        let current = job.current.lock().unwrap().clone();
+        let items_done = job.done_items.load(Ordering::Relaxed);
+        let items_total = job.total_items.load(Ordering::Relaxed);
+        let skipped = job.files_skipped.load(Ordering::Relaxed);
+        let mut close = false;
+        let mut cancel = false;
+        let h = 380.0 + if errors.is_empty() { 0.0 } else { 90.0 };
+        let time = self.time;
+        modal_frame(ctx, self.modal_opened, Vec2::new(520.0, h), &theme, |ui, card| {
+            let p = ui.painter();
+            let c = Pos2::new(card.center().x, card.top() + 120.0);
+            let disp = ui.ctx().animate_value_with_time(Id::new("zip-frac"), if finished { 1.0 } else { frac }, 0.25);
+            widgets::glow(p, c, 110.0, with_alpha(if finished { theme.ok } else { theme.accent }, 0.18));
+            p.circle_stroke(c, 70.0, Stroke::new(10.0, with_alpha(theme.bg_bottom, 0.8)));
+            let n = 120;
+            let seg = ((disp * n as f32) as usize).max(1);
+            for i in 0..seg {
+                let a0 = -TAU / 4.0 + TAU * i as f32 / n as f32;
+                let a1 = -TAU / 4.0 + TAU * (i + 1) as f32 / n as f32;
+                let col = lerp_color(theme.accent2, if finished { theme.ok } else { theme.accent }, i as f32 / n as f32);
+                p.line_segment([c + Vec2::angled(a0) * 70.0, c + Vec2::angled(a1) * 70.0], Stroke::new(10.0, col));
+            }
+            if !finished {
+                let a = time as f32 * 3.0;
+                p.circle_filled(c + Vec2::angled(a) * 86.0, 3.0, with_alpha(theme.accent, 0.8));
+            }
+            if finished {
+                widgets::draw_icon(p, Icon::Check, Rect::from_center_size(c - Vec2::new(0.0, 14.0), Vec2::splat(30.0)), theme.ok);
+                p.text(c + Vec2::new(0.0, 22.0), Align2::CENTER_CENTER, tr("Done"), display(18.0), theme.text);
+            } else {
+                p.text(c - Vec2::new(0.0, 6.0), Align2::CENTER_CENTER, format!("{:.0}%", disp * 100.0), display(30.0), theme.text);
+                p.text(c + Vec2::new(0.0, 22.0), Align2::CENTER_CENTER, format!("{items_done} / {items_total}"), font(12.0), theme.text_dim);
+            }
+            let mut y = card.top() + 222.0;
+            let headline = if finished {
+                if uncompress {
+                    tr("Compression off").to_string()
+                } else {
+                    trf("Saved {size}", &[("size", &fmt_size(saved))])
+                }
+            } else {
+                trf("{phase}… {done} of {total}", &[("phase", &tr_phase(&phase)), ("done", &fmt_size(done)), ("total", &fmt_size(total))])
+            };
+            p.text(Pos2::new(card.center().x, y), Align2::CENTER_CENTER, headline, bold(15.0), theme.text);
+            y += 24.0;
+            let sub = if finished {
+                if saved == 0 && errors.is_empty() {
+                    tr("Nothing to save here: the files were already compressed or too small.").to_string()
+                } else if skipped > 0 {
+                    trf("{count} files were skipped (already compressed or in use)", &[("count", &skipped)])
+                } else {
+                    tr("The files are still in the same place.").to_string()
+                }
+            } else {
+                current.clone()
+            };
+            let sub = widgets::truncate(p, &sub, &font(11.5), card.width() - 60.0);
+            p.text(Pos2::new(card.center().x, y), Align2::CENTER_CENTER, sub, font(11.5), theme.text_faint);
+            y += 24.0;
+            if !errors.is_empty() {
+                let r = Rect::from_min_size(Pos2::new(card.left() + 28.0, y), Vec2::new(card.width() - 56.0, 80.0));
+                p.rect_filled(r, cr(10.0), with_alpha(theme.danger, 0.12));
+                p.text(r.left_top() + Vec2::new(12.0, 14.0), Align2::LEFT_CENTER, if errors.len() == 1 { tr("1 problem").to_string() } else { trf("{count} problems", &[("count", &errors.len())]) }, bold(12.0), theme.danger);
+                for (k, e) in errors.iter().take(3).enumerate() {
+                    let e = widgets::truncate(p, e, &font(11.0), r.width() - 24.0);
+                    p.text(r.left_top() + Vec2::new(12.0, 32.0 + k as f32 * 15.0), Align2::LEFT_CENTER, e, font(11.0), theme.text_dim);
+                }
+            }
+            let b = Rect::from_min_size(Pos2::new(card.center().x - 60.0, card.bottom() - 58.0), Vec2::new(120.0, 38.0));
+            if finished {
+                close = widgets::button(ui, b, Id::new("zip-close"), tr("Close"), None, BtnStyle::Primary, &theme).clicked();
+            } else {
+                cancel = widgets::button(ui, b, Id::new("zip-stop"), tr("Stop"), Some(Icon::Close), BtnStyle::Subtle, &theme).clicked();
+            }
+        });
+        if cancel {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+        if close {
+            if let Some(s) = self.sessions.get_mut(session) {
+                s.compress = None;
+            }
+            self.compress = None;
+            return None;
+        }
+        Some(Modal::Compressing { session, finished_at, uncompress })
     }
 }
 
