@@ -547,6 +547,12 @@ pub fn prune_counted_file() -> u64 {
     removed
 }
 
+/// Clears the counted-savings file, so no file counts toward the total
+/// any more. Demo runs never touch the file.
+pub fn clear_counted_file() {
+    save_counted(&std::collections::HashMap::new());
+}
+
 /// Drops recorded entries whose file is gone or is no longer compressed.
 /// This keeps the map small when files are deleted outside SquirrelDisk.
 /// Returns the saved bytes those entries counted.

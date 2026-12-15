@@ -501,5 +501,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines}줄. 챗봇은 경로를 그대로 유지해야 합니다.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count}개 경로({size})가 바구니에 있습니다. 삭제하려면 Delete를 누르세요.",
   "Compressed": "압축됨",
-  "Saved so far: {size}": "지금까지 절약: {size}"
+  "Saved so far: {size}": "지금까지 절약: {size}",
+  "Reset total": "합계 재설정",
+  "Space saved by compression: {size}": "압축으로 절약한 공간: {size}"
 }

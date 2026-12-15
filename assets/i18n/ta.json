@@ -501,5 +501,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} வரிகள். சாட்பாட் பாதைகளை அப்படியே வைத்திருக்க வேண்டும்.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} பாதைகள் ({size}) கூடையில் உள்ளன. நீக்க Delete அழுத்து.",
   "Compressed": "சுருக்கப்பட்டது",
-  "Saved so far: {size}": "இதுவரை சேமித்தது: {size}"
+  "Saved so far: {size}": "இதுவரை சேமித்தது: {size}",
+  "Reset total": "மொத்தத்தை மீட்டமை",
+  "Space saved by compression: {size}": "அமுக்கத்தால் சேமித்த இடம்: {size}"
 }

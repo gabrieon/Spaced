@@ -501,5 +501,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} سطرًا. يجب أن يبقي روبوت المحادثة المسارات كما هي.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} مسارات ({size}) في السلة. اضغط حذف لإزالتها.",
   "Compressed": "مضغوط",
-  "Saved so far: {size}": "تم توفيره حتى الآن: {size}"
+  "Saved so far: {size}": "تم توفيره حتى الآن: {size}",
+  "Reset total": "إعادة تعيين المجموع",
+  "Space saved by compression: {size}": "المساحة المحفوظة بالضغط: {size}"
 }

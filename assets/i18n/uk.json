@@ -501,5 +501,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "Рядків: {lines}. Чат-бот має залишити шляхи як є.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "У кошику: {count} шляхів ({size}). Натисніть Delete, щоб їх видалити.",
   "Compressed": "Стиснуто",
-  "Saved so far: {size}": "Заощаджено наразі: {size}"
+  "Saved so far: {size}": "Заощаджено наразі: {size}",
+  "Reset total": "Скинути підсумок",
+  "Space saved by compression: {size}": "Зекономлено місце завдяки стисненню: {size}"
 }

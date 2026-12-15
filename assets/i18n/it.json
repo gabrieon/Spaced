@@ -502,5 +502,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} righe. Il chatbot deve lasciare i percorsi così come sono.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} percorsi ({size}) sono nel cestino. Premi Elimina per rimuoverli.",
   "Compressed": "Compresso",
-  "Saved so far: {size}": "Risparmiato finora: {size}"
+  "Saved so far: {size}": "Risparmiato finora: {size}",
+  "Reset total": "Azzera totale",
+  "Space saved by compression: {size}": "Spazio risparmiato con la compressione: {size}"
 }

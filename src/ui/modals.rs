@@ -349,6 +349,7 @@ impl App {
         let themes = self.themes.clone();
         let mut close = false;
         let mut new_theme: Option<String> = None;
+        let mut reset_total = false;
         let mut s = self.settings.clone();
         let upd = self.updater.state();
         let mut check_now = false;
@@ -500,6 +501,21 @@ impl App {
                 }
                 y += 50.0;
 
+                // saved-so-far total from compression: reset it to zero
+                {
+                    let p = ui.painter();
+                    p.text(Pos2::new(x0, y + 12.0), Align2::LEFT_CENTER, tr("Saved so far"), bold(13.5), theme.text);
+                    let sub = trf("Space saved by compression: {size}", &[("size", &fmt_size(s.compressed_saved))]);
+                    let sub = widgets::truncate(p, &sub, &font(11.5), w - 170.0);
+                    p.text(Pos2::new(x0, y + 30.0), Align2::LEFT_CENTER, sub, font(11.5), theme.text_dim);
+                    let rb = Rect::from_min_size(Pos2::new(x0 + w - 158.0, y + 6.0), Vec2::new(158.0, 32.0));
+                    mark("reset-total", rb);
+                    if widgets::button_ex(ui, rb, Id::new("reset-total"), tr("Reset total"), None, BtnStyle::Subtle, &theme, s.compressed_saved > 0).clicked() {
+                        reset_total = true;
+                    }
+                }
+                y += 50.0;
+
                 end_y = y - top + 32.0;
             });
             content_h = end_y;
@@ -639,6 +655,10 @@ impl App {
         }
         if !s.personalized_sponsors && self.settings.personalized_sponsors {
             self.sponsors.forget_interests();
+        }
+        if reset_total {
+            s.compressed_saved = 0;
+            crate::compress::clear_counted_file();
         }
         let changed = serde_json::to_string(&s).ok() != serde_json::to_string(&self.settings).ok();
         self.settings = s;

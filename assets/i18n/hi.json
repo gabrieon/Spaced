@@ -501,5 +501,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} पंक्तियाँ। चैटबॉट को पथ वैसे ही रखने होंगे।",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} पथ ({size}) टोकरी में हैं। हटाने के लिए Delete दबाएँ।",
   "Compressed": "संपीड़ित",
-  "Saved so far: {size}": "अब तक बचाया: {size}"
+  "Saved so far: {size}": "अब तक बचाया: {size}",
+  "Reset total": "कुल रीसेट करें",
+  "Space saved by compression: {size}": "कंप्रेशन से बचाई गई जगह: {size}"
 }

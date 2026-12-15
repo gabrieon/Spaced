@@ -501,5 +501,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} dòng. Chatbot phải giữ nguyên đường dẫn.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "Có {count} đường dẫn ({size}) trong giỏ. Nhấn Delete để xóa.",
   "Compressed": "Đã nén",
-  "Saved so far: {size}": "Đã tiết kiệm đến nay: {size}"
+  "Saved so far: {size}": "Đã tiết kiệm đến nay: {size}",
+  "Reset total": "Đặt lại tổng",
+  "Space saved by compression: {size}": "Dung lượng tiết kiệm được nhờ nén: {size}"
 }

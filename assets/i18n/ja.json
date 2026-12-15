@@ -501,5 +501,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} 行。チャットボットはパスをそのまま保つ必要があります。",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} 個のパス（{size}）がかごにあります。削除するには Delete を押してください。",
   "Compressed": "圧縮済み",
-  "Saved so far: {size}": "これまでに節約: {size}"
+  "Saved so far: {size}": "これまでに節約: {size}",
+  "Reset total": "合計をリセット",
+  "Space saved by compression: {size}": "圧縮で節約した容量: {size}"
 }

@@ -501,5 +501,7 @@
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} regels. De chatbot moet de paden precies zo laten.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} paden ({size}) staan in de mand. Druk op Verwijderen om ze weg te halen.",
   "Compressed": "Gecomprimeerd",
-  "Saved so far: {size}": "Tot nu toe bespaard: {size}"
+  "Saved so far: {size}": "Tot nu toe bespaard: {size}",
+  "Reset total": "Totaal resetten",
+  "Space saved by compression: {size}": "Ruimte bespaard door compressie: {size}"
 }
