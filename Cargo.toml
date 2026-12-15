@@ -93,11 +93,17 @@ label = "SquirrelDisk"
 path = "C:/Users/greyd/AppData/Local/Temp/ndk/squirreldisk-release.jks"
 keystore_password = "squirreldisk"
 
+[profile.dev]
+# No debug symbols or incremental state: the target folder was 9.6 GB.
+debug = 0
+incremental = false
+
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
+incremental = false
 
 [profile.dev.package."*"]
 opt-level = 2

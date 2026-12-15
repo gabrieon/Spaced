@@ -48,10 +48,16 @@ fn list_dir(path: &Path, ctx: &Ctx, all_files: bool) -> Listing {
     let mut files: Vec<(OsString, u64, bool)> = Vec::new();
     let mut nfiles = 0u64;
     let mut bytes = 0u64;
-    #[cfg(target_os = "macos")]
-    let bulk_ok = std::env::var_os("SQD_NO_BULK").is_none() && gather_bulk(path, ctx, &mut out, &mut files, &mut nfiles, &mut bytes);
-    #[cfg(not(target_os = "macos"))]
-    let bulk_ok = false;
+    let bulk_ok = {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            std::env::var_os("SQD_NO_BULK").is_none() && gather_bulk(path, ctx, &mut out, &mut files, &mut nfiles, &mut bytes)
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            false
+        }
+    };
     if !bulk_ok && !gather_std(path, ctx, &mut out, &mut files, &mut nfiles, &mut bytes) {
         out.denied = true;
         ctx.progress.errors.fetch_add(1, Ordering::Relaxed);
@@ -77,7 +83,7 @@ fn list_dir(path: &Path, ctx: &Ctx, all_files: bool) -> Listing {
     out
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn gather_bulk(path: &Path, ctx: &Ctx, out: &mut Listing, files: &mut Vec<(OsString, u64, bool)>, nfiles: &mut u64, bytes: &mut u64) -> bool {
     use platform::RawKind;
     let Ok(entries) = platform::list_bulk(path) else { return false };
@@ -92,23 +98,28 @@ fn gather_bulk(path: &Path, ctx: &Ctx, out: &mut Listing, files: &mut Vec<(OsStr
                 if !ctx.allowed_devs.is_empty() && !ctx.allowed_devs.contains(&e.dev) {
                     out.mounts.push(e.name);
                 } else {
-                    out.dirs.push((e.name, 0, false));
+                    let comp = e.compressed;
+                    *bytes += e.alloc;
+                    out.dirs.push((e.name, e.alloc, comp));
                 }
             }
             RawKind::File => {
                 let mut alloc = e.alloc;
-                if e.nlink > 1 && !ctx.hardlinks.lock().unwrap().insert((e.dev, e.ino)) {
-                    alloc = 0;
-                } else if let Some(id) = e.clone {
-                    // clones share their blocks: the space is used once,
-                    // and counted on the first one met
-                    if !ctx.clones.lock().unwrap().insert((e.dev, id)) {
+                if cfg!(target_os = "macos") {
+                    if e.nlink > 1 && !ctx.hardlinks.lock().unwrap().insert((e.dev, e.ino)) {
                         alloc = 0;
+                    } else if let Some(id) = e.clone {
+                        // clones share their blocks: the space is used once,
+                        // and counted on the first one met
+                        if !ctx.clones.lock().unwrap().insert((e.dev, id)) {
+                            alloc = 0;
+                        }
                     }
                 }
+                let comp = e.compressed;
                 *nfiles += 1;
                 *bytes += alloc;
-                files.push((OsString::from(e.name), alloc, false));
+                files.push((OsString::from(e.name), alloc, comp));
             }
         }
     }
@@ -284,7 +295,7 @@ pub fn thread_count() -> usize {
     if let Some(n) = std::env::var("SQD_THREADS").ok().and_then(|s| s.parse().ok()) {
         return n;
     }
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8)
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 12)
 }
 
 /// Scans `root` into `tree` (whose root node must represent `root`). Blocks.

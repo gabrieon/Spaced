@@ -262,11 +262,17 @@ pub struct RawEntry {
     pub alloc: u64,
     pub dev: u64,
     pub ino: u64,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub nlink: u32,
     /// Logical length of a file's data, in bytes.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub len: u64,
     /// Last modification, in seconds since the epoch.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub mtime: i64,
+    /// NTFS compressed attribute (Windows bulk list).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub compressed: bool,
     /// Cloud placeholder whose data is not on disk (reading it downloads it).
     pub dataless: bool,
     /// APFS: id of the data shared with this file's exact clones, when it
@@ -469,9 +475,153 @@ pub fn list_bulk(path: &Path) -> std::io::Result<Vec<RawEntry>> {
                 nlink,
                 len: data_len,
                 mtime,
+                compressed: false,
                 dataless,
                 clone,
             });
+        }
+    }
+    Ok(out)
+}
+
+/// Attribute bits used by the Windows bulk lister.
+#[cfg(windows)]
+const WIN_DIR: u32 = 0x10;
+#[cfg(windows)]
+const WIN_REPARSE: u32 = 0x400;
+#[cfg(windows)]
+const WIN_COMPRESSED: u32 = 0x800;
+#[cfg(windows)]
+const WIN_SPARSE: u32 = 0x200;
+#[cfg(windows)]
+const WIN_OFFLINE: u32 = 0x1000;
+#[cfg(windows)]
+const WIN_RECALL_ON_OPEN: u32 = 0x40000;
+#[cfg(windows)]
+const WIN_RECALL_ON_DATA: u32 = 0x400000;
+
+/// Bytes on disk for one Windows entry, from the listing data alone.
+/// Compressed, sparse and partly hydrated files still need the NTFS query.
+#[cfg(windows)]
+fn win_alloc(attrs: u32, len: u64, path: &Path) -> u64 {
+    if attrs & (WIN_OFFLINE | WIN_RECALL_ON_DATA) != 0 {
+        0
+    } else if attrs & (WIN_COMPRESSED | WIN_SPARSE | WIN_RECALL_ON_OPEN) != 0 {
+        compressed_size(path).unwrap_or(len)
+    } else if len <= 700 {
+        0
+    } else {
+        (len + 4095) & !4095
+    }
+}
+
+#[cfg(windows)]
+fn win_name(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+/// Windows: lists a directory with `FindFirstFileExW` / `FindNextFileW`.
+/// Name, size and attributes come back in the listing, so there is no extra
+/// metadata call per entry. Only compressed and sparse files still need a
+/// `GetCompressedFileSizeW` call for their true size on disk.
+#[cfg(windows)]
+pub fn list_bulk(path: &Path) -> std::io::Result<Vec<RawEntry>> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FindClose, FindFirstFileExW, FindNextFileW, FIND_FIRST_EX_LARGE_FETCH, FindExInfoBasic, FindExSearchNameMatch,
+        WIN32_FIND_DATAW,
+    };
+    let mut pattern: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let last = pattern.last().copied();
+    if last == Some('\\' as u16) || last == Some('/' as u16) {
+        pattern.push('*' as u16);
+    } else {
+        pattern.extend_from_slice(&['\\' as u16, '*' as u16]);
+    }
+    pattern.push(0);
+    let mut data = WIN32_FIND_DATAW::default();
+    let handle = unsafe {
+        FindFirstFileExW(
+            pattern.as_ptr(),
+            FindExInfoBasic,
+            &mut data as *mut WIN32_FIND_DATAW as *mut core::ffi::c_void,
+            FindExSearchNameMatch,
+            core::ptr::null(),
+            FIND_FIRST_EX_LARGE_FETCH,
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error());
+    }
+    struct Handle(windows_sys::Win32::Foundation::HANDLE);
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            unsafe { FindClose(self.0) };
+        }
+    }
+    let _guard = Handle(handle);
+    let mut out: Vec<RawEntry> = Vec::new();
+    loop {
+        let name = win_name(&data.cFileName);
+        let attrs = data.dwFileAttributes;
+        let len = ((data.nFileSizeHigh as u64) << 32) | (data.nFileSizeLow as u64);
+        if name != "." && name != ".." {
+            if attrs & WIN_REPARSE != 0 {
+                out.push(RawEntry {
+                    name,
+                    kind: RawKind::Link,
+                    alloc: 0,
+                    dev: 0,
+                    ino: 0,
+                    nlink: 1,
+                    len,
+                    mtime: 0,
+                    compressed: attrs & WIN_COMPRESSED != 0,
+                    dataless: false,
+                    clone: None,
+                });
+            } else if attrs & WIN_DIR != 0 {
+                let dataless = attrs & (WIN_OFFLINE | WIN_RECALL_ON_DATA) != 0;
+                let epath = path.join(&name);
+                let alloc = if dataless { 0 } else { win_alloc(attrs, len, &epath) };
+                let kind = if dataless { RawKind::Other } else { RawKind::Dir };
+                out.push(RawEntry {
+                    name,
+                    kind,
+                    alloc,
+                    dev: 0,
+                    ino: 0,
+                    nlink: 1,
+                    len,
+                    mtime: 0,
+                    compressed: attrs & WIN_COMPRESSED != 0,
+                    dataless,
+                    clone: None,
+                });
+            } else {
+                let dataless = attrs & (WIN_OFFLINE | WIN_RECALL_ON_DATA) != 0;
+                let epath = path.join(&name);
+                let alloc = if dataless { 0 } else { win_alloc(attrs, len, &epath) };
+                out.push(RawEntry {
+                    name,
+                    kind: RawKind::File,
+                    alloc,
+                    dev: 0,
+                    ino: 0,
+                    nlink: 1,
+                    len,
+                    mtime: 0,
+                    compressed: attrs & WIN_COMPRESSED != 0,
+                    dataless,
+                    clone: None,
+                });
+            }
+        }
+        let ok = unsafe { FindNextFileW(handle, &mut data) };
+        if ok == 0 {
+            break;
         }
     }
     Ok(out)
