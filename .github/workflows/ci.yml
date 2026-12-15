@@ -11,6 +11,7 @@ env:
 
 jobs:
   test:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -48,5 +49,22 @@ jobs:
         with:
           name: Spaced-Windows-exe
           path: dist/squirreldisk.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build portable Windows executable
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spaced-Windows-exe
+          path: target/release/squirreldisk.exe
           if-no-files-found: error
           retention-days: 14
