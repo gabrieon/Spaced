@@ -14,7 +14,6 @@ env:
 
 jobs:
   test:
-    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -54,29 +53,3 @@ jobs:
           path: dist/squirreldisk.exe
           if-no-files-found: error
           retention-days: 14
-
-  build-windows:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build portable Windows executable
-        run: cargo build --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Spaced-Windows-exe
-          path: target/release/squirreldisk.exe
-          if-no-files-found: error
-          retention-days: 14
-      - name: Publish Windows preview release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create v2.6.3-preview.2 target/release/squirreldisk.exe
-          --target ${{ github.sha }}
-          --title "Spaced v2.6.3 Preview 2"
-          --notes "Windows preview build from ${{ github.sha }}. Built from the active development branch for UI review; not a stable release."
-          --prerelease

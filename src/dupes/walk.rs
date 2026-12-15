@@ -90,7 +90,7 @@ pub fn walk(root: &Path, min_size: u64, threads: usize, cancel: &AtomicBool, cou
 }
 
 fn list(dir: &Path, root_dev: Option<u64>, min_size: u64, counters: &Counters, emit: &(dyn Fn(Found) + Sync), subdirs: &mut Vec<PathBuf>) -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if std::env::var_os("SQD_NO_BULK").is_none() {
         if let Ok(entries) = platform::list_bulk(dir) {
             use platform::RawKind;

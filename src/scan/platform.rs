@@ -32,22 +32,11 @@ pub fn entry_info(md: &Metadata) -> EntryInfo {
 pub fn entry_info_path(md: &Metadata, path: &Path) -> EntryInfo {
     use std::os::windows::fs::MetadataExt;
     const COMPRESSED: u32 = 0x800;
-    const SPARSE: u32 = 0x200;
-    const OFFLINE: u32 = 0x1000;
-    const RECALL_ON_OPEN: u32 = 0x40000;
-    const RECALL_ON_DATA: u32 = 0x400000;
     let attrs = md.file_attributes();
     let len = md.len();
-    let alloc = if attrs & (OFFLINE | RECALL_ON_DATA) != 0 {
-        // Cloud placeholder (OneDrive, Dropbox, Google Drive…): data is online only.
-        0
-    } else if attrs & (COMPRESSED | SPARSE | RECALL_ON_OPEN) != 0 {
-        // Compressed / sparse / partially hydrated files: ask NTFS.
-        compressed_size(path).unwrap_or(len)
-    } else {
-        // Round up to the typical 4 KiB cluster; tiny files may live in the MFT.
-        if len <= 700 { 0 } else { (len + 4095) & !4095 }
-    };
+    // Cloud placeholders count 0; compressed/sparse/partial files ask NTFS;
+    // the rest round up to the 4 KiB cluster (tiny files may live in the MFT).
+    let alloc = win_alloc(attrs, len, path);
     EntryInfo { alloc, dev: 0, hardlink: None, compressed: attrs & COMPRESSED != 0 }
 }
 
@@ -262,16 +251,12 @@ pub struct RawEntry {
     pub alloc: u64,
     pub dev: u64,
     pub ino: u64,
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub nlink: u32,
     /// Logical length of a file's data, in bytes.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub len: u64,
     /// Last modification, in seconds since the epoch.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub mtime: i64,
     /// NTFS compressed attribute (Windows bulk list).
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub compressed: bool,
     /// Cloud placeholder whose data is not on disk (reading it downloads it).
     pub dataless: bool,
@@ -568,56 +553,31 @@ pub fn list_bulk(path: &Path) -> std::io::Result<Vec<RawEntry>> {
         let attrs = data.dwFileAttributes;
         let len = ((data.nFileSizeHigh as u64) << 32) | (data.nFileSizeLow as u64);
         if name != "." && name != ".." {
-            if attrs & WIN_REPARSE != 0 {
-                out.push(RawEntry {
-                    name,
-                    kind: RawKind::Link,
-                    alloc: 0,
-                    dev: 0,
-                    ino: 0,
-                    nlink: 1,
-                    len,
-                    mtime: 0,
-                    compressed: attrs & WIN_COMPRESSED != 0,
-                    dataless: false,
-                    clone: None,
-                });
+            let dataless = attrs & (WIN_OFFLINE | WIN_RECALL_ON_DATA) != 0;
+            let kind = if attrs & WIN_REPARSE != 0 {
+                RawKind::Link
             } else if attrs & WIN_DIR != 0 {
-                let dataless = attrs & (WIN_OFFLINE | WIN_RECALL_ON_DATA) != 0;
-                let epath = path.join(&name);
-                let alloc = if dataless { 0 } else { win_alloc(attrs, len, &epath) };
-                let kind = if dataless { RawKind::Other } else { RawKind::Dir };
-                out.push(RawEntry {
-                    name,
-                    kind,
-                    alloc,
-                    dev: 0,
-                    ino: 0,
-                    nlink: 1,
-                    len,
-                    mtime: 0,
-                    compressed: attrs & WIN_COMPRESSED != 0,
-                    dataless,
-                    clone: None,
-                });
+                if dataless { RawKind::Other } else { RawKind::Dir }
             } else {
-                let dataless = attrs & (WIN_OFFLINE | WIN_RECALL_ON_DATA) != 0;
-                let epath = path.join(&name);
-                let alloc = if dataless { 0 } else { win_alloc(attrs, len, &epath) };
-                out.push(RawEntry {
-                    name,
-                    kind: RawKind::File,
-                    alloc,
-                    dev: 0,
-                    ino: 0,
-                    nlink: 1,
-                    len,
-                    mtime: 0,
-                    compressed: attrs & WIN_COMPRESSED != 0,
-                    dataless,
-                    clone: None,
-                });
-            }
+                RawKind::File
+            };
+            let alloc = if kind == RawKind::Link || dataless { 0 } else { win_alloc(attrs, len, &path.join(&name)) };
+            // FILETIME is 100 ns units since 1601; convert to epoch seconds.
+            let ft = ((data.ftLastWriteTime.dwHighDateTime as u64) << 32) | data.ftLastWriteTime.dwLowDateTime as u64;
+            let mtime = (ft / 10_000_000).saturating_sub(11_644_473_600) as i64;
+            out.push(RawEntry {
+                name,
+                kind,
+                alloc,
+                dev: 0,
+                ino: 0,
+                nlink: 1,
+                len,
+                mtime,
+                compressed: attrs & WIN_COMPRESSED != 0,
+                dataless: kind != RawKind::Link && dataless,
+                clone: None,
+            });
         }
         let ok = unsafe { FindNextFileW(handle, &mut data) };
         if ok == 0 {

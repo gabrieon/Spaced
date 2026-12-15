@@ -48,16 +48,9 @@ fn list_dir(path: &Path, ctx: &Ctx, all_files: bool) -> Listing {
     let mut files: Vec<(OsString, u64, bool)> = Vec::new();
     let mut nfiles = 0u64;
     let mut bytes = 0u64;
-    let bulk_ok = {
-        #[cfg(any(target_os = "macos", windows))]
-        {
-            std::env::var_os("SQD_NO_BULK").is_none() && gather_bulk(path, ctx, &mut out, &mut files, &mut nfiles, &mut bytes)
-        }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            false
-        }
-    };
+    let bulk_ok = cfg!(any(target_os = "macos", windows))
+        && std::env::var_os("SQD_NO_BULK").is_none()
+        && gather_bulk(path, ctx, &mut out, &mut files, &mut nfiles, &mut bytes);
     if !bulk_ok && !gather_std(path, ctx, &mut out, &mut files, &mut nfiles, &mut bytes) {
         out.denied = true;
         ctx.progress.errors.fetch_add(1, Ordering::Relaxed);
@@ -98,9 +91,8 @@ fn gather_bulk(path: &Path, ctx: &Ctx, out: &mut Listing, files: &mut Vec<(OsStr
                 if !ctx.allowed_devs.is_empty() && !ctx.allowed_devs.contains(&e.dev) {
                     out.mounts.push(e.name);
                 } else {
-                    let comp = e.compressed;
                     *bytes += e.alloc;
-                    out.dirs.push((e.name, e.alloc, comp));
+                    out.dirs.push((e.name, e.alloc, e.compressed));
                 }
             }
             RawKind::File => {
@@ -116,14 +108,18 @@ fn gather_bulk(path: &Path, ctx: &Ctx, out: &mut Listing, files: &mut Vec<(OsStr
                         }
                     }
                 }
-                let comp = e.compressed;
                 *nfiles += 1;
                 *bytes += alloc;
-                files.push((OsString::from(e.name), alloc, comp));
+                files.push((OsString::from(e.name), alloc, e.compressed));
             }
         }
     }
     true
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn gather_bulk(_path: &Path, _ctx: &Ctx, _out: &mut Listing, _files: &mut Vec<(OsString, u64, bool)>, _nfiles: &mut u64, _bytes: &mut u64) -> bool {
+    false
 }
 
 /// Dataless cloud folders (macOS File Provider) or offline/recall-on-access

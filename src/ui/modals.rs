@@ -9,7 +9,7 @@ use crate::safety::Verdict;
 use crate::sound::Sfx;
 use crate::tree::fmt_size;
 use crate::update::State as UpState;
-use eframe::egui::{self, Align2, Color32, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
+use eframe::egui::{self, Align2, Color32, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use std::f32::consts::TAU;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -1860,55 +1860,6 @@ impl App {
     }
 }
 
-/// Mini preview of a theme: its background with a tiny sunburst.
-fn theme_swatch(ui: &mut Ui, r: Rect, t: &Theme, selected: bool, time: f64) -> egui::Response {
-    let id = Id::new(("swatch", t.name));
-    let resp = ui.interact(r, id, Sense::click());
-    let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.12);
-    let s = ui.ctx().animate_bool_with_time(id.with("s"), selected, 0.15);
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let p = ui.painter();
-    let rr = r.translate(Vec2::new(0.0, -2.0 * h));
-    p.rect_filled(rr, cr(12.0), lerp_color(t.bg_top, t.bg_bottom, 0.5));
-    let c = Pos2::new(rr.left() + 32.0, rr.top() + 30.0);
-    let spin = if h > 0.0 { (time as f32 * 0.8) * h } else { 0.0 };
-    let n = 10;
-    for ring in 0..2 {
-        let (r0, r1) = (7.0 + ring as f32 * 7.0, 13.0 + ring as f32 * 7.0);
-        for i in 0..n {
-            let a0 = spin + TAU * i as f32 / n as f32 + 0.03;
-            let a1 = spin + TAU * (i + 1) as f32 / n as f32 - 0.03;
-            let col = t.segment_color(i as f32 / n as f32, ring + 1, false);
-            let mut pts = Vec::new();
-            for k in 0..=6 {
-                let a = a0 + (a1 - a0) * k as f32 / 6.0;
-                pts.push(c + Vec2::angled(a) * r1);
-            }
-            for k in (0..=6).rev() {
-                let a = a0 + (a1 - a0) * k as f32 / 6.0;
-                pts.push(c + Vec2::angled(a) * r0);
-            }
-            // non-convex: draw as two triangles fan per step
-            for k in 0..6 {
-                let q = vec![pts[k], pts[k + 1], pts[13 - k - 1], pts[13 - k]];
-                p.add(Shape::convex_polygon(q, col, Stroke::NONE));
-            }
-        }
-    }
-    p.circle_filled(c, 6.5, t.surface);
-    // fake UI lines
-    for k in 0..3 {
-        let y = rr.top() + 18.0 + k as f32 * 10.0;
-        p.rect_filled(Rect::from_min_size(Pos2::new(rr.left() + 62.0, y), Vec2::new(rr.width() - 76.0 - k as f32 * 8.0, 4.0)), cr(2.0), with_alpha(t.text_dim, 0.5));
-    }
-    p.text(Pos2::new(rr.left() + 10.0, rr.bottom() - 13.0), Align2::LEFT_CENTER, t.name, bold(11.5), t.text);
-    p.rect_stroke(rr, cr(12.0), Stroke::new(1.0 + 1.5 * s, lerp_color(with_alpha(t.stroke, 0.8), t.accent, s.max(h * 0.5))), egui::StrokeKind::Inside);
-    resp
-}
-
-/// `YYYYMMDD-HHMMSS` from the system clock, for the export file name.
 fn chrono_stamp() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
@@ -1937,4 +1888,3 @@ fn chrono_stamp() -> String {
     }
     format!("{year:04}-{month:02}-{:02}-{:02}{:02}{:02}", days + 1, rem / 3600, (rem % 3600) / 60, rem % 60)
 }
-

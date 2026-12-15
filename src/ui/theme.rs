@@ -29,20 +29,14 @@ pub struct Theme {
     pub m3_primary: Color32,
     pub m3_on_primary: Color32,
     pub m3_primary_container: Color32,
-    pub m3_on_primary_container: Color32,
     pub m3_secondary_container: Color32,
     pub m3_on_secondary_container: Color32,
-    pub m3_tertiary_container: Color32,
-    pub m3_on_tertiary_container: Color32,
-    pub m3_surface_container_lowest: Color32,
     pub m3_surface_container_low: Color32,
     pub m3_surface_container: Color32,
     pub m3_surface_container_high: Color32,
     pub m3_surface_container_highest: Color32,
     pub m3_outline: Color32,
     pub m3_outline_variant: Color32,
-    pub m3_error_container: Color32,
-    pub m3_on_error_container: Color32,
 }
 
 const fn c(r: u8, g: u8, b: u8) -> Color32 {
@@ -77,20 +71,14 @@ pub fn all() -> Vec<Theme> {
             m3_primary: c(0, 0, 0),
             m3_on_primary: c(0, 0, 0),
             m3_primary_container: c(0, 0, 0),
-            m3_on_primary_container: c(0, 0, 0),
             m3_secondary_container: c(0, 0, 0),
             m3_on_secondary_container: c(0, 0, 0),
-            m3_tertiary_container: c(0, 0, 0),
-            m3_on_tertiary_container: c(0, 0, 0),
-            m3_surface_container_lowest: c(0, 0, 0),
             m3_surface_container_low: c(0, 0, 0),
             m3_surface_container: c(0, 0, 0),
             m3_surface_container_high: c(0, 0, 0),
             m3_surface_container_highest: c(0, 0, 0),
             m3_outline: c(0, 0, 0),
             m3_outline_variant: c(0, 0, 0),
-            m3_error_container: c(0, 0, 0),
-            m3_on_error_container: c(0, 0, 0),
         };
     let mut dark = default.clone();
     dark.name = "Dark";
@@ -123,20 +111,14 @@ fn m3(t: &mut Theme) {
     t.m3_primary = if t.dark { lighten(t.accent, 0.06) } else { lighten(t.accent, -0.10) };
     t.m3_on_primary = on(t.m3_primary);
     t.m3_primary_container = lighten(lerp_color(t.surface, t.accent, 0.45), if t.dark { -0.04 } else { 0.10 });
-    t.m3_on_primary_container = if t.dark { t.text } else { c(0x2b, 0x1a, 0x0e) };
     t.m3_secondary_container = lighten(lerp_color(t.surface_hi, t.accent2, 0.30), if t.dark { -0.02 } else { 0.06 });
     t.m3_on_secondary_container = if t.dark { t.text } else { c(0x33, 0x22, 0x14) };
-    t.m3_tertiary_container = lighten(lerp_color(t.surface, t.accent2, 0.38), if t.dark { -0.03 } else { 0.08 });
-    t.m3_on_tertiary_container = t.m3_on_secondary_container;
-    t.m3_surface_container_lowest = if t.dark { lighten(t.bg_bottom, -0.015) } else { t.surface };
     t.m3_surface_container_low = lerp_color(t.bg_bottom, t.surface, 0.45);
     t.m3_surface_container = t.surface;
     t.m3_surface_container_high = t.surface_hi;
     t.m3_surface_container_highest = lighten(t.surface_hi, if t.dark { 0.05 } else { -0.035 });
     t.m3_outline = if t.dark { lighten(t.stroke, 0.10) } else { lighten(t.stroke, -0.12) };
     t.m3_outline_variant = lerp_color(t.stroke, t.bg_bottom, 0.45);
-    t.m3_error_container = lighten(lerp_color(t.surface, t.danger, 0.38), if t.dark { -0.03 } else { 0.10 });
-    t.m3_on_error_container = if t.dark { t.text } else { c(0x3d, 0x0a, 0x12) };
 }
 
 
