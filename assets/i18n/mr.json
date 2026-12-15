@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "विचार करत आहे: {seconds} से",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} ओळी. चॅटबॉटने मार्ग तसेच ठेवले पाहिजेत.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} मार्ग ({size}) टोपलीत आहेत. हटवण्यासाठी Delete दाबा.",
-  "Compressed": "संकुचित"
+  "Compressed": "संकुचित",
+  "Saved so far: {size}": "आतापर्यंत वाचवले: {size}"
 }

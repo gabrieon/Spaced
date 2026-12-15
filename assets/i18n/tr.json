@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "Düşünüyor: {seconds} sn",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} satır. Sohbet botu yolları olduğu gibi korumalı.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "Sepette {count} yol ({size}) var. Kaldırmak için Delete'e bas.",
-  "Compressed": "Sıkıştırıldı"
+  "Compressed": "Sıkıştırıldı",
+  "Saved so far: {size}": "Şimdiye kadar kazanılan: {size}"
 }

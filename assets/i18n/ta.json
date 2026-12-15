@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "யோசிக்கிறது: {seconds} வி",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} வரிகள். சாட்பாட் பாதைகளை அப்படியே வைத்திருக்க வேண்டும்.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} பாதைகள் ({size}) கூடையில் உள்ளன. நீக்க Delete அழுத்து.",
-  "Compressed": "சுருக்கப்பட்டது"
+  "Compressed": "சுருக்கப்பட்டது",
+  "Saved so far: {size}": "இதுவரை சேமித்தது: {size}"
 }

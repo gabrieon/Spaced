@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "در حال فکر: {seconds} ثانیه",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} خط. چت‌بات باید مسیرها را همان‌طور که هستند نگه دارد.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} مسیر ({size}) در سبد است. برای حذف، Delete را بزن.",
-  "Compressed": "فشرده"
+  "Compressed": "فشرده",
+  "Saved so far: {size}": "تاکنون ذخیره شده: {size}"
 }

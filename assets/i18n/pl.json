@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "Myśli: {seconds} s",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} wierszy. Chatbot musi zachować ścieżki bez zmian.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "W koszyku jest {count} ścieżek ({size}). Naciśnij Delete, aby je usunąć.",
-  "Compressed": "Skompresowany"
+  "Compressed": "Skompresowany",
+  "Saved so far: {size}": "Zaoszczędzono do tej pory: {size}"
 }

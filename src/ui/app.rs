@@ -915,6 +915,13 @@ impl App {
 
         let mut settings = Settings::load();
 
+        // Drop counted-savings entries whose file is gone or no longer
+        // compressed, so files deleted outside the app get cleaned up
+        // even when no compress job runs.
+        if !settings.compressed_counted.is_empty() && crate::compress::prune_counted(&mut settings.compressed_counted) > 0 {
+            settings.save();
+        }
+
         if let Ok(style) = std::env::var("SQUIRRELDISK_CHART") {
 
             settings.chart_style = style;
@@ -1736,6 +1743,32 @@ impl App {
 
             // compression progress: refresh sizes, never remove the nodes
             if let Some(d) = &s.compress {
+                // Once per finished job: add its saving to the running total.
+                // Turning compression off takes back only what was counted.
+                if d.finished.load(Ordering::Relaxed) && !d.counted.swap(true, Ordering::Relaxed) {
+                    let before = self.settings.compressed_saved;
+                    if d.uncompress.load(Ordering::Relaxed) {
+                        compress::count_given_back(
+                            &mut self.settings.compressed_saved,
+                            &mut self.settings.compressed_counted,
+                            d,
+                        );
+                    } else {
+                        compress::count_saved(
+                            &mut self.settings.compressed_saved,
+                            &mut self.settings.compressed_counted,
+                            d,
+                        );
+                    }
+                    let mut dirty = self.settings.compressed_saved != before;
+                    // Drop entries whose file is gone or no longer compressed.
+                    if compress::prune_counted(&mut self.settings.compressed_counted) > 0 {
+                        dirty = true;
+                    }
+                    if dirty {
+                        self.settings.save();
+                    }
+                }
                 let done: Vec<u32> = std::mem::take(&mut *d.squeezed.lock().unwrap());
                 // Paths that really changed: skipped files are not in here.
                 let changed: Vec<String> = std::mem::take(&mut *d.done_paths.lock().unwrap());
@@ -1887,6 +1920,14 @@ impl App {
             p.done_items.store(list.len() as u64, Ordering::Relaxed);
             p.files_done.store(list.len() as u64, Ordering::Relaxed);
             p.saved.store(total / 2, Ordering::Relaxed);
+            p.given_back.store(total / 2, Ordering::Relaxed);
+            if let Some(first) = list.first() {
+                if uncompress {
+                    p.given_back_paths.lock().unwrap().push((first.path.clone(), total / 2));
+                } else {
+                    p.saved_paths.lock().unwrap().push((first.path.clone(), total / 2));
+                }
+            }
             // Fake data: only the look of the finished job is shown.
             *p.squeezed.lock().unwrap() = list.iter().map(|i| i.node).collect();
             *p.done_paths.lock().unwrap() = list.iter().map(|i| i.path.clone()).collect();

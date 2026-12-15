@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "Berpikir: {seconds} dtk",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} baris. Chatbot harus menjaga path tetap sama.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} path ({size}) ada di keranjang. Tekan Delete untuk menghapusnya.",
-  "Compressed": "Terkompresi"
+  "Compressed": "Terkompresi",
+  "Saved so far: {size}": "Dihemat sejauh ini: {size}"
 }

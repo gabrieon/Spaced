@@ -109,6 +109,14 @@ pub struct CompressProgress {
     pub done_items: AtomicU64,
     /// Real space freed (allocated before minus allocated after).
     pub saved: AtomicU64,
+    /// Real space given back by turning compression off (allocated after
+    /// minus allocated before), so the saved-so-far total can go down.
+    pub given_back: AtomicU64,
+    /// Per file: space this compress job freed, and the path it freed. Only
+    /// these amounts go into the saved-so-far total.
+    pub saved_paths: Mutex<Vec<(String, u64)>>,
+    /// Per file: space a stop job gave back, and the path it belongs to.
+    pub given_back_paths: Mutex<Vec<(String, u64)>>,
     /// Files/partitions actually squeezed.
     pub files_done: AtomicU64,
     /// Files already squeezed, left as they were.
@@ -123,6 +131,8 @@ pub struct CompressProgress {
     /// are not in here, so the list marks only what was compressed.
     pub done_paths: Mutex<Vec<String>>,
     pub finished: AtomicBool,
+    /// The UI added this job's saving to the running total already.
+    pub counted: AtomicBool,
     pub cancel: AtomicBool,
     /// True for a "stop compressing" job: the list mark is cleared, not set.
     pub uncompress: AtomicBool,
@@ -384,11 +394,58 @@ fn squeeze_file(path: &Path, level: Level, p: &CompressProgress) -> Result<(), S
     let after_md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
     let after = crate::scan::platform::info(&after_md, path).alloc;
     if before > after {
-        p.saved.fetch_add(before - after, Ordering::Relaxed);
+        let freed = before - after;
+        p.saved.fetch_add(freed, Ordering::Relaxed);
+        p.saved_paths.lock().unwrap().push((path.to_string_lossy().into_owned(), freed));
     }
     p.files_done.fetch_add(1, Ordering::Relaxed);
     note_done(p, path);
     Ok(())
+}
+
+/// Adds one finished compress job to the saved-so-far total. It records
+/// what each file saved, so a later stop can take back only that.
+pub fn count_saved(total: &mut u64, by_path: &mut std::collections::HashMap<String, u64>, job: &CompressProgress) {
+    for (path, bytes) in job.saved_paths.lock().unwrap().drain(..) {
+        if bytes == 0 {
+            continue;
+        }
+        *total = total.saturating_add(bytes);
+        *by_path.entry(path).or_insert(0) += bytes;
+    }
+}
+
+/// Takes one finished stop job out of the saved-so-far total. For each
+/// file it takes out only what this total counted for that file, and no
+/// more than the space the file gave back. A file that was compressed
+/// before the total existed has nothing counted, so it takes nothing out.
+pub fn count_given_back(total: &mut u64, by_path: &mut std::collections::HashMap<String, u64>, job: &CompressProgress) {
+    for (path, bytes) in job.given_back_paths.lock().unwrap().drain(..) {
+        let counted = by_path.remove(&path).unwrap_or(0);
+        *total = total.saturating_sub(bytes.min(counted));
+    }
+}
+
+/// Drops recorded entries whose file is gone or is no longer compressed.
+/// This keeps the map small when files are deleted outside SquirrelDisk.
+/// Returns how many entries were removed.
+pub fn prune_counted(by_path: &mut std::collections::HashMap<String, u64>) -> usize {
+    let before = by_path.len();
+    by_path.retain(|path, _| is_counted_file(Path::new(path)));
+    before - by_path.len()
+}
+
+/// True when the path is still a compressed file on disk.
+fn is_counted_file(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        is_compressed(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// Records a path that really changed, so the list can mark just that item.
@@ -461,8 +518,17 @@ fn unsqueeze_file(path: &Path, p: &CompressProgress) -> Result<(), SqueezeError>
     if !is_compressed(path) {
         return Err(SqueezeError::Skipped(format!("{}: not compressed", path.display())));
     }
+    let md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
+    let before = crate::scan::platform::info(&md, path).alloc;
     set_format_none(path)?;
     rewrite_in_place(path, p)?;
+    let after_md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
+    let after = crate::scan::platform::info(&after_md, path).alloc;
+    if after > before {
+        let back = after - before;
+        p.given_back.fetch_add(back, Ordering::Relaxed);
+        p.given_back_paths.lock().unwrap().push((path.to_string_lossy().into_owned(), back));
+    }
     p.files_done.fetch_add(1, Ordering::Relaxed);
     note_done(p, path);
     Ok(())
@@ -643,12 +709,18 @@ mod tests {
             let file = dir.join(format!("{}.txt", level.label()));
             std::fs::write(&file, &data).unwrap();
             let before = crate::scan::platform::info(&std::fs::symlink_metadata(&file).unwrap(), &file).alloc;
+            let saved_was = p.saved.load(Ordering::Relaxed);
             squeeze(&file, level, &p).expect("squeeze");
             let after = crate::scan::platform::info(&std::fs::symlink_metadata(&file).unwrap(), &file).alloc;
             assert!(is_compressed(&file), "{}: no compressed attribute", level.label());
             assert!(after < before, "{}: no saving ({} -> {})", level.label(), before, after);
+            let saved = p.saved.load(Ordering::Relaxed) - saved_was;
             assert_eq!(std::fs::read(&file).unwrap(), data, "{}: content changed", level.label());
+            let back_was = p.given_back.load(Ordering::Relaxed);
             unsqueeze(&file, &p).expect("unsqueeze");
+            let back = p.given_back.load(Ordering::Relaxed) - back_was;
+            assert!(back > 0, "{}: space given back not counted", level.label());
+            assert!(back >= saved, "{}: gave back {back}, saved {saved}", level.label());
             assert!(!is_compressed(&file), "{}: still compressed", level.label());
             assert_eq!(std::fs::read(&file).unwrap(), data, "{}: content changed after undo", level.label());
         }
@@ -676,6 +748,67 @@ mod tests {
         assert!(is_compressed(&big));
         assert!(!is_compressed(&tiny));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Entries for files that are gone or no longer compressed are dropped;
+    /// an entry for a compressed file stays.
+    #[cfg(windows)]
+    #[test]
+    fn prune_drops_missing_and_plain_files() {
+        use std::collections::HashMap;
+        let dir = std::env::temp_dir().join(format!("sqd_prune_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let kept = dir.join("kept.txt");
+        let plain = dir.join("plain.txt");
+        let gone = dir.join("gone.txt");
+        std::fs::write(&kept, b"the quick brown fox jumps over the lazy dog. ".repeat(45000)).unwrap();
+        std::fs::write(&plain, b"hello").unwrap();
+        let p = CompressProgress::default();
+        squeeze(&kept, Level::Over64Kb, &p).expect("squeeze");
+        let mut map: HashMap<String, u64> = HashMap::new();
+        map.insert(kept.to_string_lossy().into_owned(), 100);
+        map.insert(plain.to_string_lossy().into_owned(), 50);
+        map.insert(gone.to_string_lossy().into_owned(), 25);
+        assert_eq!(prune_counted(&mut map), 2);
+        assert_eq!(map.len(), 1);
+        assert!(map.contains_key(&kept.to_string_lossy().into_owned()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Stopping files that were compressed before the total existed must
+    /// not take out savings that this total added for other files.
+    #[test]
+    fn uncount_takes_only_savings_it_counted() {
+        use std::collections::HashMap;
+        let mut total = 0u64;
+        let mut by_path: HashMap<String, u64> = HashMap::new();
+
+        // One file compressed now: its saving goes into the total.
+        let squeeze = CompressProgress::default();
+        squeeze.saved_paths.lock().unwrap().push(("C:\\new.txt".into(), 1000));
+        squeeze.saved_paths.lock().unwrap().push(("C:\\same.txt".into(), 500));
+        count_saved(&mut total, &mut by_path, &squeeze);
+        assert_eq!(total, 1500);
+
+        // A file compressed before the total existed: nothing was counted.
+        let old_stop = CompressProgress::default();
+        old_stop.given_back_paths.lock().unwrap().push(("C:\\old.txt".into(), 700));
+        count_given_back(&mut total, &mut by_path, &old_stop);
+        assert_eq!(total, 1500, "an old file took savings it never added");
+
+        // A counted file gives back more than counted: take only what was counted.
+        let stop = CompressProgress::default();
+        stop.given_back_paths.lock().unwrap().push(("C:\\new.txt".into(), 1200));
+        count_given_back(&mut total, &mut by_path, &stop);
+        assert_eq!(total, 500);
+        assert!(!by_path.contains_key("C:\\new.txt"));
+
+        // A counted file gives back less than counted: take only that much.
+        let stop2 = CompressProgress::default();
+        stop2.given_back_paths.lock().unwrap().push(("C:\\same.txt".into(), 300));
+        count_given_back(&mut total, &mut by_path, &stop2);
+        assert_eq!(total, 200);
     }
 
     #[test]

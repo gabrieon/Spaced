@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "Đang nghĩ: {seconds} giây",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} dòng. Chatbot phải giữ nguyên đường dẫn.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "Có {count} đường dẫn ({size}) trong giỏ. Nhấn Delete để xóa.",
-  "Compressed": "Đã nén"
+  "Compressed": "Đã nén",
+  "Saved so far: {size}": "Đã tiết kiệm đến nay: {size}"
 }

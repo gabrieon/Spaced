@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "ఆలోచిస్తోంది: {seconds} సె",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} పంక్తులు. చాట్‌బాట్ మార్గాలను అలాగే ఉంచాలి.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} మార్గాలు ({size}) బుట్టలో ఉన్నాయి. తొలగించడానికి Delete నొక్కండి.",
-  "Compressed": "కుదించబడింది"
+  "Compressed": "కుదించబడింది",
+  "Saved so far: {size}": "ఇప్పటివరకు ఆదా: {size}"
 }

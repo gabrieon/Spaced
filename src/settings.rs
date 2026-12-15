@@ -74,6 +74,11 @@ pub struct Settings {
     pub sponsor_measurement: bool,
     /// "Scan with SquirrelDisk" in the file manager's menu for folders.
     pub folder_menu: bool,
+    /// All space freed by compression so far, in bytes.
+    pub compressed_saved: u64,
+    /// Space that went into `compressed_saved`, by file path. A stop job
+    /// takes out only what is listed here for its files.
+    pub compressed_counted: std::collections::HashMap<String, u64>,
     /// The `squirreldisk` command was set up (or tried) at first launch.
     pub cli_offered: bool,
     /// AI advice: the user's own key, provider address and model.
@@ -106,6 +111,8 @@ impl Default for Settings {
             personalized_sponsors: true,
             sponsor_measurement: true,
             folder_menu: false,
+            compressed_saved: 0,
+            compressed_counted: std::collections::HashMap::new(),
             cli_offered: false,
             ai_key: String::new(),
             ai_url: "https://api.openai.com/v1".into(),

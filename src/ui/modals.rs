@@ -1714,6 +1714,8 @@ impl App {
         let items_done = job.done_items.load(Ordering::Relaxed);
         let items_total = job.total_items.load(Ordering::Relaxed);
         let skipped = job.files_skipped.load(Ordering::Relaxed);
+        // The running total, already updated by `poll_sessions`.
+        let so_far = self.settings.compressed_saved;
         let mut close = false;
         let mut cancel = false;
         let h = 380.0 + if errors.is_empty() { 0.0 } else { 90.0 };
@@ -1769,6 +1771,11 @@ impl App {
             let sub = widgets::truncate(p, &sub, &font(11.5), card.width() - 60.0);
             p.text(Pos2::new(card.center().x, y), Align2::CENTER_CENTER, sub, font(11.5), theme.text_faint);
             y += 24.0;
+            if finished && so_far > 0 {
+                let line = trf("Saved so far: {size}", &[("size", &fmt_size(so_far))]);
+                p.text(Pos2::new(card.center().x, y), Align2::CENTER_CENTER, line, font(11.5), theme.text_faint);
+                y += 22.0;
+            }
             if !errors.is_empty() {
                 let r = Rect::from_min_size(Pos2::new(card.left() + 28.0, y), Vec2::new(card.width() - 56.0, 80.0));
                 p.rect_filled(r, cr(10.0), with_alpha(theme.danger, 0.12));

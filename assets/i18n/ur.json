@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "سوچ رہا ہے: {seconds} سیکنڈ",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} سطریں۔ چیٹ بوٹ کو راستے ویسے ہی رکھنے ہوں گے۔",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} راستے ({size}) ٹوکری میں ہیں۔ ہٹانے کے لیے Delete دبائیں۔",
-  "Compressed": "کمپریس شدہ"
+  "Compressed": "کمپریس شدہ",
+  "Saved so far: {size}": "اب تک بچایا: {size}"
 }

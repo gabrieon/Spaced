@@ -89,6 +89,12 @@ impl App {
                 }
                 y += 70.0;
             }
+            // A small running total: what squeezing has freed so far.
+            if self.settings.compressed_saved > 0 {
+                let line = trf("Saved so far: {size}", &[("size", &fmt_size(self.settings.compressed_saved))]);
+                ui.painter().text(Pos2::new(screen.center().x, y + 2.0), Align2::CENTER_CENTER, line, font(11.5), theme.text_faint);
+                y += 22.0;
+            }
         } else {
             ui.painter().text(Pos2::new(x0, y + 10.0), Align2::LEFT_TOP, tr("No disks found"), font(13.0), theme.text_faint);
             y += 40.0;

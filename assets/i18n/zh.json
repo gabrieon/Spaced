@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "思考中：{seconds} 秒",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} 行。聊天机器人必须保持路径不变。",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "篮子里有 {count} 个路径（{size}）。按 Delete 删除。",
-  "Compressed": "已压缩"
+  "Compressed": "已压缩",
+  "Saved so far: {size}": "目前已节省：{size}"
 }

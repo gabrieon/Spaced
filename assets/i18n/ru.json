@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "Думает: {seconds} с",
   "{lines} lines. The chatbot must keep the paths as they are.": "Строк: {lines}. Чат-бот должен оставить пути как есть.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "В корзине: {count} путей ({size}). Нажмите Delete, чтобы удалить их.",
-  "Compressed": "Сжато"
+  "Compressed": "Сжато",
+  "Saved so far: {size}": "Сэкономлено на данный момент: {size}"
 }

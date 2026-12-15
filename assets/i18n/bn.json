@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "ভাবছে: {seconds} সেকেন্ড",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} লাইন। চ্যাটবটকে পথগুলো অপরিবর্তিত রাখতে হবে।",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count}টি পথ ({size}) ঝুড়িতে আছে। মুছতে Delete চাপুন।",
-  "Compressed": "সংকুচিত"
+  "Compressed": "সংকুচিত",
+  "Saved so far: {size}": "এখন পর্যন্ত সাশ্রয়: {size}"
 }

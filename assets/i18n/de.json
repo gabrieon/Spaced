@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "Denkt nach: {seconds} s",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} Zeilen. Der Chatbot muss die Pfade unverändert lassen.",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "{count} Pfade ({size}) liegen im Korb. Drücke Löschen, um sie zu entfernen.",
-  "Compressed": "Komprimiert"
+  "Compressed": "Komprimiert",
+  "Saved so far: {size}": "Bisher gespart: {size}"
 }

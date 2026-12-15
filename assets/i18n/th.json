@@ -500,5 +500,6 @@
   "Thinking: {seconds} s": "กำลังคิด: {seconds} วินาที",
   "{lines} lines. The chatbot must keep the paths as they are.": "{lines} บรรทัด แชตบอตต้องเก็บเส้นทางไว้เหมือนเดิม",
   "{count} paths ({size}) are in the bin. Press Delete to remove them.": "มี {count} เส้นทาง ({size}) ในตะกร้า กด Delete เพื่อลบ",
-  "Compressed": "บีบอัดแล้ว"
+  "Compressed": "บีบอัดแล้ว",
+  "Saved so far: {size}": "ประหยัดแล้วจนถึงตอนนี้: {size}"
 }
