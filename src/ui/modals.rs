@@ -1727,7 +1727,7 @@ impl App {
         let frac = job.fraction();
         let saved = job.saved.load(Ordering::Relaxed);
         let total = job.total_bytes.load(Ordering::Relaxed);
-        let done = job.done_bytes.load(Ordering::Relaxed);
+        let done = job.done_so_far();
         let errors = job.errors.lock().unwrap().clone();
         let phase = job.phase.lock().unwrap().clone();
         let current = job.current.lock().unwrap().clone();

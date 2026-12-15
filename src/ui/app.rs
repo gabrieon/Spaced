@@ -1901,7 +1901,7 @@ impl App {
             let total: u64 = list.iter().map(|i| i.size).sum();
             p.total_bytes.store(total, Ordering::Relaxed);
             p.total_items.store(list.len() as u64, Ordering::Relaxed);
-            p.done_bytes.store(total, Ordering::Relaxed);
+            p.add_done(total);
             p.done_items.store(list.len() as u64, Ordering::Relaxed);
             p.files_done.store(list.len() as u64, Ordering::Relaxed);
             p.saved.store(total / 2, Ordering::Relaxed);
@@ -2253,7 +2253,7 @@ impl eframe::App for App {
 
         // repaint policy: animate when something moves, poll slowly while scanning
 
-        let scanning = self.sessions.iter().any(|s| s.is_scanning() || s.delete.is_some());
+        let scanning = self.sessions.iter().any(|s| s.is_scanning() || s.delete.is_some() || s.compress.as_ref().is_some_and(|d| !d.finished.load(Ordering::Relaxed)));
 
         let animating = self.drag.is_some()
 

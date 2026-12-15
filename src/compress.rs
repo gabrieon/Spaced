@@ -101,7 +101,9 @@ pub struct Item {
 /// Progress of one compression job, shared with the UI thread.
 #[derive(Default)]
 pub struct CompressProgress {
-    /// Logical bytes of items already handled (done or skipped).
+    /// The one done count: bytes of the job handled so far. Only the
+    /// work thread adds to it, and only by adding, so it only goes
+    /// up. The modal reads it through `done_so_far`.
     pub done_bytes: AtomicU64,
     /// Logical bytes of all items.
     pub total_bytes: AtomicU64,
@@ -130,6 +132,12 @@ pub struct CompressProgress {
     /// Paths that really changed on disk (folders and files). Skipped items
     /// are not in here, so the list marks only what was compressed.
     pub done_paths: Mutex<Vec<String>>,
+    /// Value of the one count (done_bytes) when the current item
+    /// started, then when the current file started. They let the
+    /// work thread add only what a file or item has not added yet,
+    /// so the one count never adds the same bytes twice. Taken only
+    /// when a file or item changes, never while a file is rewritten.
+    bases: Mutex<(u64, u64)>,
     pub finished: AtomicBool,
     /// The UI added this job's saving to the running total already.
     pub counted: AtomicBool,
@@ -140,8 +148,82 @@ pub struct CompressProgress {
 
 impl CompressProgress {
     pub fn fraction(&self) -> f32 {
-        let t = self.total_bytes.load(Ordering::Relaxed).max(1);
-        (self.done_bytes.load(Ordering::Relaxed) as f64 / t as f64).clamp(0.0, 1.0) as f32
+        (self.done_so_far() as f64 / self.total_bytes.load(Ordering::Relaxed).max(1) as f64).clamp(0.0, 1.0) as f32
+    }
+    /// Bytes done so far. This is the one count the modal reads. Only
+    /// the compress thread writes it, and it works by adding bytes,
+    /// never by storing a new value. So it only goes up, and there is
+    /// no moment in which the same bytes sit in two counters at once.
+    pub fn done_so_far(&self) -> u64 {
+        self.done_bytes.load(Ordering::Relaxed)
+    }
+    /// Adds bytes to the one count. Only the work thread writes it, and
+    /// it works by adding. So the count only goes up, and no byte is
+    /// ever in two counters at the same time. Public so demo data can
+    /// show the finished look without storing into the count.
+    pub fn add_done(&self, bytes: u64) {
+        if bytes > 0 {
+            self.done_bytes.fetch_add(bytes, Ordering::Relaxed);
+        }
+    }
+    /// Marks the start of a top-level item and snaps the one count.
+    fn begin_item(&self) {
+        let now = self.done_bytes.load(Ordering::Relaxed);
+        *self.bases.lock().unwrap() = (now, now);
+    }
+    /// Marks the start of a file: snaps the one count again.
+    fn begin_file(&self) {
+        let now = self.done_bytes.load(Ordering::Relaxed);
+        self.bases.lock().unwrap().1 = now;
+    }
+    /// Bytes this file may still add: up to its size on disk. This is
+    /// the cap that stops a file being counted twice. There is no
+    /// item cap: an item's size is logical bytes, while files cap
+    /// at space on disk, so an item cap would stop the count early.
+    fn room(&self, file_cap: u64) -> u64 {
+        let file_base = self.bases.lock().unwrap().1;
+        let now = self.done_bytes.load(Ordering::Relaxed);
+        file_cap.saturating_sub(now.saturating_sub(file_base).min(file_cap))
+    }
+    /// Adds one finished chunk to the one count, capped by `room`.
+    fn add_chunk(&self, chunk: u64, cap: u64) {
+        self.add_done(chunk.min(self.room(cap)));
+    }
+    /// One progress tick while Windows sets compression on a file.
+    /// That call squeezes the whole file in one step and reports
+    /// nothing until it returns, so a big file would sit at 0 B for a
+    /// minute or more. Each tick adds a small part of what is left of
+    /// `cap`, so the count keeps moving up and slows near the cap.
+    /// `cap` is half the file (see `run_ticking`), so the rewrite pass
+    /// after the call still has real bytes to add.
+    fn add_tick(&self, cap: u64) {
+        let room = self.room(cap);
+        if room == 0 {
+            return;
+        }
+        let step = (room / 300).max(1).min(room);
+        self.add_done(step);
+    }
+    /// Ends a file: adds only the part of its size that the chunks
+    /// have not added yet. If the chunks added it all, this adds 0.
+    fn finish_file(&self, cap: u64) {
+        self.add_done(self.room(cap));
+    }
+    /// Adds one passed file (too small, already compressed, and so
+    /// on): its whole size, once, now rather than at the item's end.
+    fn pass_file(&self, size: u64) {
+        self.begin_file();
+        self.finish_file(size);
+    }
+    /// Ends a top-level item: adds only the part of its size that
+    /// no file has added yet. If the files added it all, this adds 0.
+    fn finish_item(&self, item_size: u64) {
+        let have = self
+            .done_bytes
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.bases.lock().unwrap().0)
+            .min(item_size);
+        self.add_done(item_size.saturating_sub(have));
     }
     fn err(&self, s: String) {
         self.errors.lock().unwrap().push(s);
@@ -215,7 +297,7 @@ fn run(items: &[Item], level: Level, p: &CompressProgress) {
                 .into(),
         );
         for item in items {
-            p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+            p.add_done(item.size);
             p.done_items.fetch_add(1, Ordering::Relaxed);
         }
         return;
@@ -233,15 +315,15 @@ fn run_windows(items: &[Item], level: Level, p: &CompressProgress) {
             p.err("cancelled by user".into());
             break;
         }
+        p.begin_item();
         p.set_current(&item.path);
-        let path = Path::new(&item.path);
-        // Refuse protected folders first; the rules are the last defence.
         if let Verdict::Forbidden(why) = rules.check(&item.path) {
             p.err(format!("{}: refused, {why}", item.path));
-            p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
             p.done_items.fetch_add(1, Ordering::Relaxed);
+            p.finish_item(item.size);
             continue;
         }
+        let path = Path::new(&item.path);
         match squeeze(path, level, p) {
             Ok(()) => {
                 p.squeezed.lock().unwrap().push(item.node);
@@ -254,8 +336,10 @@ fn run_windows(items: &[Item], level: Level, p: &CompressProgress) {
                 p.err(format!("{}: {msg}", item.path));
             }
         }
-        p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+        // The item adds exactly its size to the one count: the part the
+        // files added is already in it, so this adds only what is left.
         p.done_items.fetch_add(1, Ordering::Relaxed);
+        p.finish_item(item.size);
     }
 }
 
@@ -265,7 +349,7 @@ fn run_off(items: &[Item], p: &CompressProgress) {
         let _ = items;
         p.err("Only Windows can turn NTFS compression off again here.".into());
         for item in items {
-            p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+            p.add_done(item.size);
             p.done_items.fetch_add(1, Ordering::Relaxed);
         }
         return;
@@ -283,11 +367,12 @@ fn run_off_windows(items: &[Item], p: &CompressProgress) {
             p.err("cancelled by user".into());
             break;
         }
+        p.begin_item();
         p.set_current(&item.path);
         if let Verdict::Forbidden(why) = rules.check(&item.path) {
             p.err(format!("{}: refused, {why}", item.path));
-            p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
             p.done_items.fetch_add(1, Ordering::Relaxed);
+            p.finish_item(item.size);
             continue;
         }
         match unsqueeze(Path::new(&item.path), p) {
@@ -301,8 +386,10 @@ fn run_off_windows(items: &[Item], p: &CompressProgress) {
             }
             Err(SqueezeError::Failed(msg)) => p.err(format!("{}: {msg}", item.path)),
         }
-        p.done_bytes.fetch_add(item.size, Ordering::Relaxed);
+        // The item adds exactly its size to the one count: the part the
+        // files added is already in it, so this adds only what is left.
         p.done_items.fetch_add(1, Ordering::Relaxed);
+        p.finish_item(item.size);
     }
 }
 
@@ -380,17 +467,33 @@ fn squeeze_dir(dir: &Path, level: Level, p: &CompressProgress, depth: usize) -> 
 fn squeeze_file(path: &Path, level: Level, p: &CompressProgress) -> Result<(), SqueezeError> {
     let md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
     if md.len() < level.min_size() {
+        p.pass_file(crate::scan::platform::info(&md, path).alloc);
         return Err(SqueezeError::Skipped(format!("{}: too small for this level, skipped", path.display())));
     }
     if is_compressed(path) {
+        p.pass_file(crate::scan::platform::info(&md, path).alloc);
         return Err(SqueezeError::Skipped(format!("{}: already compressed, kept as it is", path.display())));
     }
     let before = crate::scan::platform::info(&md, path).alloc;
-    set_format(path, level)?;
+    // Windows squeezes the whole file inside this one call and says
+    // nothing until it returns, so a big file would sit at 0 B for a
+    // minute or more. Run the call on a helper thread and tick the
+    // count while it runs (`run_ticking`), capped at half the file,
+    // so the ring moves from the start and the rewrite below still
+    // has real bytes to add. `room` caps every tick, so a byte is
+    // never counted twice.
+    let owned = path.to_path_buf();
+    run_ticking(p, before / 2, move || set_format(&owned, level))?;
     // Force the rewrite: setting the format alone does not recompress
     // data that is already on disk. A short read+write of the same bytes
-    // (in place, same length) makes NTFS store them compressed.
-    rewrite_in_place(path, p)?;
+    // (in place, same length) makes NTFS store them compressed. The
+    // file base is not snapped again, so the ticks and the chunks add
+    // up to at most the file's size on disk, never more.
+    rewrite_in_place(path, p, before).map_err(|e| {
+        p.finish_file(before);
+        e
+    })?;
+    p.finish_file(before);
     let after_md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
     let after = crate::scan::platform::info(&after_md, path).alloc;
     if before > after {
@@ -649,12 +752,20 @@ fn unsqueeze_dir(dir: &Path, p: &CompressProgress, depth: usize) -> Result<(), S
 #[cfg(windows)]
 fn unsqueeze_file(path: &Path, p: &CompressProgress) -> Result<(), SqueezeError> {
     if !is_compressed(path) {
+        if let Ok(md) = std::fs::symlink_metadata(path) {
+            p.pass_file(crate::scan::platform::info(&md, path).alloc);
+        }
         return Err(SqueezeError::Skipped(format!("{}: not compressed", path.display())));
     }
     let md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
     let before = crate::scan::platform::info(&md, path).alloc;
-    set_format_none(path)?;
-    rewrite_in_place(path, p)?;
+    let owned = path.to_path_buf();
+    run_ticking(p, before / 2, move || set_format_none(&owned))?;
+    rewrite_in_place(path, p, before).map_err(|e| {
+        p.finish_file(before);
+        e
+    })?;
+    p.finish_file(before);
     let after_md = std::fs::symlink_metadata(path).map_err(|e| SqueezeError::Failed(e.to_string()))?;
     let after = crate::scan::platform::info(&after_md, path).alloc;
     if after > before {
@@ -670,8 +781,12 @@ fn unsqueeze_file(path: &Path, p: &CompressProgress) -> Result<(), SqueezeError>
 /// Reads the whole file and writes the same bytes back. On a compressed
 /// file NTFS stores the new write compressed; on a plain file it stores
 /// it plain. The length does not change and no copy is left behind.
+/// Each finished chunk is added to the one count (`add_chunk`), so the
+/// ring moves inside one huge file, and bytes add up across the files
+/// of a folder because the count only goes up. The caller marks the
+/// file's end with `finish_file`, which adds the last part.
 #[cfg(windows)]
-fn rewrite_in_place(path: &Path, p: &CompressProgress) -> Result<(), SqueezeError> {
+fn rewrite_in_place(path: &Path, p: &CompressProgress, cap: u64) -> Result<(), SqueezeError> {
     use std::io::{Read, Seek, SeekFrom, Write};
     let mut f = std::fs::OpenOptions::new()
         .read(true)
@@ -701,6 +816,7 @@ fn rewrite_in_place(path: &Path, p: &CompressProgress) -> Result<(), SqueezeErro
         if f.seek(SeekFrom::Current(0)).is_err() {
             break;
         }
+        p.add_chunk(n as u64, cap);
         // After writing n bytes the cursor sits at the next unread byte.
     }
     f.flush().map_err(|e| SqueezeError::Failed(e.to_string()))?;
@@ -777,6 +893,31 @@ fn ioctl_set_compression(path: &Path, format: u16) -> Result<(), SqueezeError> {
             _ => SqueezeError::Failed(format!("{}: {e}", path.display())),
         }),
     }
+}
+
+/// Runs one blocking Windows call (`FSCTL_SET_COMPRESSION`) on a helper
+/// thread while ticking the progress count, so the ring keeps moving
+/// during a step that otherwise reports nothing for a minute or more.
+/// Ticks add up to at most `cap` for this file (see `add_tick`); the
+/// later rewrite pass adds the rest. The helper thread's result is
+/// returned unchanged, so error handling is the same as calling it
+/// directly.
+#[cfg(windows)]
+fn run_ticking<F>(p: &CompressProgress, cap: u64, f: F) -> Result<(), SqueezeError>
+where
+    F: FnOnce() -> Result<(), SqueezeError> + Send + 'static,
+{
+    p.begin_file();
+    let handle = std::thread::spawn(move || f());
+    // Tick from this thread while the helper thread runs the call.
+    loop {
+        if handle.is_finished() {
+            break;
+        }
+        p.add_tick(cap);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    handle.join().unwrap_or_else(|_| Err(SqueezeError::Skipped("stopped".into())))
 }
 
 #[cfg(windows)]
@@ -872,8 +1013,14 @@ mod tests {
         let tiny = dir.join("sub").join("tiny.txt");
         std::fs::write(&big, b"the quick brown fox jumps over the lazy dog. ".repeat(45000)).unwrap();
         std::fs::write(&tiny, b"hello").unwrap();
+        let big_alloc = crate::scan::platform::info(&std::fs::symlink_metadata(&big).unwrap(), &big).alloc;
+        let tiny_alloc = crate::scan::platform::info(&std::fs::symlink_metadata(&tiny).unwrap(), &tiny).alloc;
         let p = CompressProgress::default();
         squeeze(&dir, Level::Over64Kb, &p).expect("squeeze folder");
+        // The rewritten bytes of `big` plus the passed bytes of `tiny`
+        // add up inside the folder in the one count: it never went
+        // back, and no byte was counted twice at a file's end.
+        assert_eq!(p.done_so_far(), big_alloc + tiny_alloc, "bytes did not add up across the folder");
         let done = p.done_paths.lock().unwrap().clone();
         assert!(done.iter().any(|d| d.ends_with("big.txt")), "big file not reported: {done:?}");
         assert!(done.iter().any(|d| d.ends_with("sub")), "folder not reported: {done:?}");
@@ -967,9 +1114,92 @@ mod tests {
         let p = CompressProgress::default();
         assert_eq!(p.fraction(), 0.0);
         p.total_bytes.store(200, Ordering::Relaxed);
-        p.done_bytes.store(50, Ordering::Relaxed);
+        p.add_done(50);
         assert_eq!(p.fraction(), 0.25);
-        p.done_bytes.store(999, Ordering::Relaxed);
+        p.add_done(949);
         assert_eq!(p.fraction(), 1.0);
+    }
+
+    /// One count only goes up: chunks add to it as they finish, a
+    /// file's end adds only what its chunks missed, a passed file
+    /// adds once, and the item's end adds only what is left. So for
+    /// a folder of big files (like C:\Movies) the ring moves file
+    /// by file, never drops, and never counts a byte twice -- not
+    /// even for the brief moment while a file or item ends.
+    #[test]
+    fn one_count_adds_up_across_files_without_double_counting() {
+        let p = CompressProgress::default();
+        p.total_bytes.store(200, Ordering::Relaxed);
+        p.begin_item();
+        let mut seen: Vec<u64> = Vec::new();
+        let mut snap = |p: &CompressProgress, seen: &mut Vec<u64>| {
+            seen.push(p.done_so_far());
+        };
+
+        // First file (100 bytes): mid-rewrite, then its end.
+        p.begin_file();
+        p.add_chunk(50, 100);
+        snap(&p, &mut seen);
+        assert_eq!(p.done_so_far(), 50);
+        assert_eq!(p.fraction(), 0.25);
+        p.finish_file(100);
+        snap(&p, &mut seen);
+        assert_eq!(p.done_so_far(), 100, "file end lost or double-counted bytes");
+
+        // Second file (90 bytes): chunks add on top of the first file.
+        p.begin_file();
+        p.add_chunk(30, 90);
+        snap(&p, &mut seen);
+        assert_eq!(p.done_so_far(), 130, "second file dropped the count back");
+        p.add_chunk(60, 90);
+        snap(&p, &mut seen);
+        assert_eq!(p.done_so_far(), 190);
+        p.finish_file(90);
+        snap(&p, &mut seen);
+        assert_eq!(p.done_so_far(), 190, "file end counted its chunks again");
+
+        // A passed file (10 bytes) and the item's end: each adds once.
+        p.pass_file(10);
+        snap(&p, &mut seen);
+        assert_eq!(p.done_so_far(), 200);
+        p.finish_item(200);
+        snap(&p, &mut seen);
+        assert_eq!(p.done_so_far(), 200, "item end counted its files again");
+        assert_eq!(p.fraction(), 1.0);
+
+        // The count never dropped at any step.
+        for w in seen.windows(2) {
+            assert!(w[1] >= w[0], "count dropped: {seen:?}");
+        }
+    }
+
+    /// Caps hold at the boundaries: a chunk cannot pass its file's
+    /// size on disk, and ending a file or item that already added
+    /// everything adds 0. There is no item cap: an item's size is
+    /// logical bytes, files cap at space on disk.
+    #[test]
+    fn caps_stop_file_double_counting() {
+        // Passed files fill the item exactly; its end adds nothing.
+        let p = CompressProgress::default();
+        p.total_bytes.store(100, Ordering::Relaxed);
+        p.begin_item();
+        p.pass_file(60);
+        assert_eq!(p.done_so_far(), 60);
+        p.pass_file(40);
+        assert_eq!(p.done_so_far(), 100);
+        p.finish_item(100);
+        assert_eq!(p.done_so_far(), 100);
+        assert_eq!(p.fraction(), 1.0);
+
+        // A chunk past the file's size on disk stops at that size.
+        // The item is bigger (logical bytes), so it must not stop it.
+        let r = CompressProgress::default();
+        r.total_bytes.store(10000, Ordering::Relaxed);
+        r.begin_item();
+        r.begin_file();
+        r.add_chunk(120, 100);
+        assert_eq!(r.done_so_far(), 100);
+        r.finish_file(100);
+        assert_eq!(r.done_so_far(), 100, "file end counted its chunk again");
     }
 }
