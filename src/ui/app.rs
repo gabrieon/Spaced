@@ -917,8 +917,10 @@ impl App {
 
         // Drop counted-savings entries whose file is gone or no longer
         // compressed, so files deleted outside the app get cleaned up
-        // even when no compress job runs.
-        if !settings.compressed_counted.is_empty() && crate::compress::prune_counted(&mut settings.compressed_counted) > 0 {
+        // even when no compress job runs. Their saving leaves the total.
+        let pruned = crate::compress::prune_counted_file();
+        if pruned > 0 {
+            settings.compressed_saved = settings.compressed_saved.saturating_sub(pruned);
             settings.save();
         }
 
@@ -1743,29 +1745,12 @@ impl App {
 
             // compression progress: refresh sizes, never remove the nodes
             if let Some(d) = &s.compress {
-                // Once per finished job: add its saving to the running total.
-                // Turning compression off takes back only what was counted.
+                // Once per finished job: add its saving to the running total,
+                // or take back only what was counted when compression stops.
                 if d.finished.load(Ordering::Relaxed) && !d.counted.swap(true, Ordering::Relaxed) {
                     let before = self.settings.compressed_saved;
-                    if d.uncompress.load(Ordering::Relaxed) {
-                        compress::count_given_back(
-                            &mut self.settings.compressed_saved,
-                            &mut self.settings.compressed_counted,
-                            d,
-                        );
-                    } else {
-                        compress::count_saved(
-                            &mut self.settings.compressed_saved,
-                            &mut self.settings.compressed_counted,
-                            d,
-                        );
-                    }
-                    let mut dirty = self.settings.compressed_saved != before;
-                    // Drop entries whose file is gone or no longer compressed.
-                    if compress::prune_counted(&mut self.settings.compressed_counted) > 0 {
-                        dirty = true;
-                    }
-                    if dirty {
+                    self.settings.compressed_saved = compress::apply_job(before, d);
+                    if self.settings.compressed_saved != before {
                         self.settings.save();
                     }
                 }

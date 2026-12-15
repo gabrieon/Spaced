@@ -405,7 +405,7 @@ fn squeeze_file(path: &Path, level: Level, p: &CompressProgress) -> Result<(), S
 
 /// Adds one finished compress job to the saved-so-far total. It records
 /// what each file saved, so a later stop can take back only that.
-pub fn count_saved(total: &mut u64, by_path: &mut std::collections::HashMap<String, u64>, job: &CompressProgress) {
+fn count_saved(total: &mut u64, by_path: &mut std::collections::HashMap<String, u64>, job: &CompressProgress) {
     for (path, bytes) in job.saved_paths.lock().unwrap().drain(..) {
         if bytes == 0 {
             continue;
@@ -419,20 +419,109 @@ pub fn count_saved(total: &mut u64, by_path: &mut std::collections::HashMap<Stri
 /// file it takes out only what this total counted for that file, and no
 /// more than the space the file gave back. A file that was compressed
 /// before the total existed has nothing counted, so it takes nothing out.
-pub fn count_given_back(total: &mut u64, by_path: &mut std::collections::HashMap<String, u64>, job: &CompressProgress) {
+fn count_given_back(total: &mut u64, by_path: &mut std::collections::HashMap<String, u64>, job: &CompressProgress) {
     for (path, bytes) in job.given_back_paths.lock().unwrap().drain(..) {
         let counted = by_path.remove(&path).unwrap_or(0);
         *total = total.saturating_sub(bytes.min(counted));
     }
 }
 
+/// File that keeps the counted savings by path, next to the settings.
+/// It has its own small file so settings saves never rewrite it.
+fn counted_file() -> Option<std::path::PathBuf> {
+    crate::settings::config_dir().map(|d| d.join("compressed_counted.json"))
+}
+
+/// Reads the counted savings. Demo runs never touch the file.
+fn load_counted() -> std::collections::HashMap<String, u64> {
+    if crate::scan::demo::enabled() {
+        return Default::default();
+    }
+    let Some(file) = counted_file() else { return Default::default() };
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Writes the counted savings. Demo runs never touch the file.
+fn save_counted(by_path: &std::collections::HashMap<String, u64>) {
+    if crate::scan::demo::enabled() {
+        return;
+    }
+    let Some(file) = counted_file() else { return };
+    if let Some(d) = file.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(s) = serde_json::to_string(by_path) {
+        let _ = std::fs::write(file, s);
+    }
+}
+
+/// Applies one finished compress or stop job to the counted-savings map
+/// and the saved-so-far total. It reads the map file only when the job has
+/// entries to apply, and writes the file only when the map changed.
+/// Returns the new total.
+pub fn apply_job(total: u64, job: &CompressProgress) -> u64 {
+    let uncompress = job.uncompress.load(Ordering::Relaxed);
+    let has_entries = if uncompress {
+        !job.given_back_paths.lock().unwrap().is_empty()
+    } else {
+        !job.saved_paths.lock().unwrap().is_empty()
+    };
+    if !has_entries {
+        return total;
+    }
+    let start = total;
+    let mut total = total;
+    let mut counted = load_counted();
+    let len_before = counted.len();
+    if uncompress {
+        count_given_back(&mut total, &mut counted, job);
+    } else {
+        count_saved(&mut total, &mut counted, job);
+    }
+    // Drop entries whose file is gone or no longer compressed, and take
+    // their savings out of the total: that space is no longer saved.
+    let pruned = prune_counted(&mut counted);
+    total = total.saturating_sub(pruned);
+    if total != start || pruned > 0 || counted.len() != len_before {
+        save_counted(&counted);
+    }
+    total
+}
+
+/// Prunes the counted-savings file when the app starts, so files deleted
+/// outside SquirrelDisk get cleaned up even when no compress job runs.
+/// It reads the file only when it exists, and writes it only on change.
+/// Returns the counted savings that no longer match a file, so the caller
+/// can take them out of the saved-so-far total.
+pub fn prune_counted_file() -> u64 {
+    let Some(file) = counted_file() else { return 0 };
+    if !file.exists() {
+        return 0;
+    }
+    let mut counted = load_counted();
+    let removed = prune_counted(&mut counted);
+    if removed > 0 {
+        save_counted(&counted);
+    }
+    removed
+}
+
 /// Drops recorded entries whose file is gone or is no longer compressed.
 /// This keeps the map small when files are deleted outside SquirrelDisk.
-/// Returns how many entries were removed.
-pub fn prune_counted(by_path: &mut std::collections::HashMap<String, u64>) -> usize {
-    let before = by_path.len();
-    by_path.retain(|path, _| is_counted_file(Path::new(path)));
-    before - by_path.len()
+/// Returns the saved bytes those entries counted.
+fn prune_counted(by_path: &mut std::collections::HashMap<String, u64>) -> u64 {
+    let mut removed = 0u64;
+    by_path.retain(|path, bytes| {
+        let keep = is_counted_file(Path::new(path));
+        if !keep {
+            removed = removed.saturating_add(*bytes);
+        }
+        keep
+    });
+    removed
 }
 
 /// True when the path is still a compressed file on disk.
@@ -770,9 +859,15 @@ mod tests {
         map.insert(kept.to_string_lossy().into_owned(), 100);
         map.insert(plain.to_string_lossy().into_owned(), 50);
         map.insert(gone.to_string_lossy().into_owned(), 25);
-        assert_eq!(prune_counted(&mut map), 2);
+        let mut total = 1000u64;
+        let removed = prune_counted(&mut map);
+        // plain (50) and gone (25): the kept file is not counted.
+        assert_eq!(removed, 75);
         assert_eq!(map.len(), 1);
         assert!(map.contains_key(&kept.to_string_lossy().into_owned()));
+        // The space they saved is no longer on disk, so it leaves the total.
+        total = total.saturating_sub(removed);
+        assert_eq!(total, 925);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
