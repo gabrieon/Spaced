@@ -118,7 +118,7 @@ impl App {
             Modal::SshAuth { host, path, secret, retry } => self.ssh_auth_modal(ctx, host, path, secret, retry),
             Modal::Update { scroll, content_h } => self.update_modal(ctx, scroll, content_h),
             Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h } => self.ai_modal(ctx, session, question, key, url, model, job, chat, scroll, content_h),
-            Modal::Share { session, pasted, scroll, content_h } => self.share_modal(ctx, session, pasted, scroll, content_h),
+            Modal::ExportImport { session, pasted, scroll, content_h, include_personal } => self.export_import_modal(ctx, session, pasted, scroll, content_h, include_personal),
             Modal::Advice { session, scroll, content_h } => self.advice_modal(ctx, session, scroll, content_h),
             Modal::DupesConfirm { ack, permanent } => self.dupes_confirm_modal(ctx, ack, permanent),
             Modal::DupesRemoving { finished_at } => self.dupes_removing_modal(ctx, finished_at),
@@ -1068,7 +1068,7 @@ impl App {
             open_settings = widgets::button(ui, gb, Id::new("ai-settings"), tr("Settings"), Some(Icon::Gear), BtnStyle::Ghost, &theme).clicked();
             let sw = 92.0;
             let shb = Rect::from_min_size(Pos2::new(gb.left() - 6.0 - sw, b.top()), Vec2::new(sw, 38.0));
-            share = widgets::button(ui, shb, Id::new("ai-share"), tr("Share"), None, BtnStyle::Ghost, &theme).clicked();
+            share = widgets::button(ui, shb, Id::new("ai-share"), tr("Export"), None, BtnStyle::Ghost, &theme).clicked();
             let qr = Rect::from_min_size(Pos2::new(x0, b.top()), Vec2::new((shb.left() - 10.0 - x0).max(100.0), 38.0));
             let resp = widgets::text_input(ui, qr, Id::new("ai-question"), &mut question, tr("Your question…"), &theme);
             if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !running && !question.trim().is_empty() {
@@ -1119,7 +1119,7 @@ impl App {
             return Some(Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h });
         }
         if share {
-            self.open_modal(Modal::Share { session, pasted: String::new(), scroll: 0.0, content_h: 0.0 });
+            self.open_modal(Modal::ExportImport { session, pasted: String::new(), scroll: 0.0, content_h: 0.0, include_personal: false });
             return None;
         }
         if go {
@@ -1173,83 +1173,93 @@ impl App {
         Some(Modal::Ai { session, question, key, url, model, job, chat, scroll, content_h })
     }
 
-    /// Copy the scan structure into any chatbot, then paste its answer back:
-    /// the app selects every path the answer names.
-    fn share_modal(&mut self, ctx: &egui::Context, session: usize, mut pasted: String, mut scroll: f32, mut content_h: f32) -> Option<Modal> {
+    /// Export the full scan as one Markdown file for any AI chat, then
+    /// import that chat's answer back: the app selects the paths it names.
+    /// Personal files (Movies, Pictures...) are skipped on import unless the
+    /// user turns on "Include personal files" — an AI must not queue them.
+    #[allow(clippy::too_many_arguments)]
+    fn export_import_modal(&mut self, ctx: &egui::Context, session: usize, mut pasted: String, mut scroll: f32, mut content_h: f32, mut include_personal: bool) -> Option<Modal> {
         let theme = self.theme.clone();
-        let (mut close, mut copy, mut apply) = (false, false, false);
+        let (mut close, mut do_export, mut do_import_file, mut apply) = (false, false, false, false);
         let Some(s) = self.sessions.get(session) else { return None };
-        let text = {
+        let (text, n_folders, n_files) = {
             let t = s.tree.read().unwrap();
-            crate::ai::export_block(&t, s.free_space)
+            crate::ai::export_markdown(&t, s.free_space)
         };
-        let n_lines = text.lines().count();
-        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(700.0, 660.0), &theme, |ui, card| {
+        let export_name = format!("squirreldisk-scan-{}.md", chrono_stamp());
+        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(700.0, 680.0), &theme, |ui, card| {
             title(
                 ui,
                 card,
-                tr("Use any chatbot"),
-                Some(tr("Copy the structure, paste it into ChatGPT or any chat, then paste the answer back here.")),
+                tr("Export / Import"),
+                Some(tr("Export saves one file with every folder and file. Send it to any AI chat. Then import its answer here.")),
                 &theme,
             );
             close = close_button(ui, card, &theme);
             let x0 = card.left() + 28.0;
             let w = card.width() - 56.0;
             let mut y = card.top() + 92.0;
-            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("1. COPY THIS TO THE CHATBOT"), bold(11.0), theme.text_faint);
+            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("1. EXPORT — SEND THIS FILE TO AN AI"), bold(11.0), theme.text_faint);
             y += 20.0;
-            let prev = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 140.0));
-            ui.painter().rect_filled(prev, cr(8.0), with_alpha(theme.bg_bottom, 0.55));
-            ui.painter().rect_stroke(prev, cr(8.0), Stroke::new(1.0, theme.stroke), egui::StrokeKind::Inside);
-            if ui.rect_contains_pointer(prev) {
-                scroll -= ui.input(|i| i.smooth_scroll_delta.y);
-            }
-            scroll = scroll.clamp(0.0, (content_h - prev.height()).max(0.0));
-            let clip = prev.shrink(8.0);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(clip), |ui| {
-                ui.set_clip_rect(clip.intersect(ui.clip_rect()));
-                // a clipped painter, so no line can draw over the buttons below
-                let lp = ui.painter().with_clip_rect(clip);
-                let mut ly = clip.top() - scroll;
-                for l in text.lines() {
-                    let shown = widgets::truncate(&lp, l, &font(10.0), prev.width() - 16.0);
-                    lp.text(Pos2::new(clip.left(), ly), Align2::LEFT_TOP, shown, font(10.0), theme.text_dim);
-                    ly += 13.0;
-                }
-                content_h = n_lines as f32 * 13.0 + 12.0;
-            });
-            y = prev.bottom() + 10.0;
-            copy = widgets::button(ui, Rect::from_min_size(Pos2::new(x0, y), Vec2::new(150.0, 34.0)), Id::new("share-copy"), tr("Copy the text"), None, BtnStyle::Primary, &theme).clicked();
-            let note = trf("{lines} lines. The chatbot must keep the paths as they are.", &[("lines", &n_lines)]);
-            ui.painter().text(Pos2::new(x0 + 162.0, y + 17.0), Align2::LEFT_CENTER, note, font(11.5), theme.text_faint);
-            y += 48.0;
-            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("2. PASTE THE ANSWER HERE"), bold(11.0), theme.text_faint);
+            let info = trf("{folders} folders and {files} files, each with its size. Rows marked keep or ask-user must not be deleted.", &[("folders", &n_folders), ("files", &n_files)]);
+            y += wrapped(ui, Pos2::new(x0, y), w, &info, font(12.5), theme.text_dim) + 8.0;
+            do_export = widgets::button(ui, Rect::from_min_size(Pos2::new(x0, y), Vec2::new(220.0, 36.0)), Id::new("export-save"), tr("Export scan to file…"), Some(Icon::Download), BtnStyle::Primary, &theme).clicked();
+            ui.painter().text(Pos2::new(x0 + 232.0, y + 18.0), Align2::LEFT_CENTER, export_name.clone(), font(11.5), theme.text_faint);
+            y += 52.0;
+            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("2. IMPORT — PASTE OR OPEN THE AI ANSWER"), bold(11.0), theme.text_faint);
             y += 20.0;
-            let box_r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, (card.bottom() - 74.0 - y).max(60.0)));
+            let tg = Rect::from_center_size(Pos2::new(x0 + 22.0, y + 10.0), Vec2::new(44.0, 26.0));
+            widgets::toggle(ui, tg, Id::new("import-personal"), &mut include_personal, &theme);
+            let tg_label = tr("Include personal files (Movies, Pictures, Documents…) in the bin");
+            ui.painter().text(Pos2::new(x0 + 56.0, y + 10.0), Align2::LEFT_CENTER, tg_label, font(12.5), theme.text);
+            y += 34.0;
+            ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, tr("Paths marked keep are always skipped. Paths marked ask-user are skipped unless the box above is on."), font(11.5), theme.text_faint);
+            y += 36.0;
+            let box_r = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, (card.bottom() - 130.0 - y).max(60.0)));
             ui.painter().rect_filled(box_r, cr(8.0), with_alpha(theme.bg_bottom, 0.9));
             ui.painter().rect_stroke(box_r, cr(8.0), Stroke::new(1.0, theme.stroke), egui::StrokeKind::Inside);
             let edit = egui::TextEdit::multiline(&mut pasted)
-                .id(Id::new("share-paste"))
+                .id(Id::new("import-paste"))
                 .frame(egui::Frame::NONE)
                 .font(font(12.5))
                 .text_color(theme.text)
                 .hint_text(egui::RichText::new(tr("DELETE: C:\\Users\\me\\AppData\\Local\\Temp  old files")).color(theme.text_faint).font(font(12.5)))
                 .desired_width(box_r.width() - 20.0);
             ui.put(box_r.shrink2(Vec2::new(10.0, 8.0)), edit);
+            let ib = Rect::from_min_size(Pos2::new(x0 + 232.0, card.bottom() - 54.0), Vec2::new(190.0, 38.0));
+            mark("import-open", ib);
+            do_import_file = widgets::button(ui, ib, Id::new("import-open"), tr("Open answer file…"), None, BtnStyle::Subtle, &theme).clicked();
             let nb = Rect::from_min_size(Pos2::new(card.right() - 28.0 - 190.0, card.bottom() - 54.0), Vec2::new(190.0, 38.0));
-            mark("share-apply", nb);
-            apply = widgets::button_ex(ui, nb, Id::new("share-apply"), tr("Select these paths"), Some(Icon::Trash), BtnStyle::Primary, &theme, !pasted.trim().is_empty()).clicked();
+            mark("import-apply", nb);
+            apply = widgets::button_ex(ui, nb, Id::new("import-apply"), tr("Select these paths"), Some(Icon::Trash), BtnStyle::Primary, &theme, !pasted.trim().is_empty()).clicked();
             let cb = Rect::from_min_size(Pos2::new(x0, card.bottom() - 54.0), Vec2::new(88.0, 38.0));
-            close |= widgets::button(ui, cb, Id::new("share-close"), tr("Close"), None, BtnStyle::Ghost, &theme).clicked();
+            close |= widgets::button(ui, cb, Id::new("import-close"), tr("Close"), None, BtnStyle::Ghost, &theme).clicked();
         });
-        if copy {
-            ctx.copy_text(text.clone());
-            self.toasts.push(tr("The structure is in the clipboard. Paste it into any chatbot.").to_string(), self.theme.ok);
-            return Some(Modal::Share { session, pasted, scroll, content_h });
+        if do_export {
+            match super::pick_save_file(&tr("Export scan to file"), &export_name) {
+                Some(path) => match std::fs::write(&path, &text) {
+                    Ok(()) => {
+                        let msg = trf("Saved {name}. Attach it to any AI chat.", &[("name", &path.display())]);
+                        self.toasts.push(msg, self.theme.ok);
+                    }
+                    Err(e) => self.toasts.push(trf("Could not save the file: {error}", &[("error", &e)]), self.theme.danger),
+                },
+                None => {}
+            }
+            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal });
+        }
+        if do_import_file {
+            if let Some(path) = super::pick_import_file(&tr("Open the AI answer")) {
+                match std::fs::read_to_string(&path) {
+                    Ok(t) => pasted = t,
+                    Err(e) => self.toasts.push(trf("Could not open the file: {error}", &[("error", &e)]), self.theme.danger),
+                }
+            }
+            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal });
         }
         if apply {
             let paths = crate::ai::parse_paths(&pasted);
-            let (mut got, mut miss, mut bytes) = (0u32, 0u32, 0u64);
+            let (mut got, mut miss, mut kept, mut skipped, mut bytes) = (0u32, 0u32, 0u32, 0u32, 0u64);
             if let Some(s) = self.sessions.get_mut(session) {
                 let mut ids = Vec::new();
                 {
@@ -1257,7 +1267,16 @@ impl App {
                     let rules = crate::safety::Rules::current();
                     for p in &paths {
                         match crate::ai::resolve(&t, p) {
-                            Some(id) if !rules.check(&t.path(id)).is_forbidden() && id != t.root => ids.push(id),
+                            Some(id) if id != t.root => {
+                                let v = rules.check(&t.path(id));
+                                if v.is_forbidden() {
+                                    kept += 1;
+                                } else if v.is_ask_first() && !include_personal {
+                                    skipped += 1;
+                                } else {
+                                    ids.push(id);
+                                }
+                            }
                             _ => miss += 1,
                         }
                     }
@@ -1272,21 +1291,32 @@ impl App {
             }
             let msg = if got > 0 {
                 let size = fmt_size(bytes);
-                trf("{count} paths ({size}) are in the bin. Press Delete to remove them.", &[("count", &got), ("size", &size)])
+                let mut m = trf("{count} paths ({size}) are in the bin. Press Delete to remove them.", &[("count", &got), ("size", &size)]);
+                if skipped > 0 {
+                    m.push(' ');
+                    m.push_str(&trf("{count} personal paths were skipped. Turn on Include personal files to add them.", &[("count", &skipped)]));
+                }
+                if kept > 0 {
+                    m.push(' ');
+                    m.push_str(&trf("{count} protected paths were skipped.", &[("count", &kept)]));
+                }
+                m
+            } else if skipped > 0 {
+                tr("Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.").to_string()
             } else {
                 tr("No path in that answer matches the scan. Copy the paths exactly as the app shows them.").to_string()
             };
             self.toasts.push(msg, if got > 0 { self.theme.ok } else { self.theme.warn });
-            if got > 0 && miss == 0 {
+            let _ = miss;
+            if got > 0 {
                 return None;
             }
-            let _ = miss;
-            return Some(Modal::Share { session, pasted, scroll, content_h });
+            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal });
         }
         if close || bd {
             return None;
         }
-        Some(Modal::Share { session, pasted, scroll, content_h })
+        Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal })
     }
 
     fn ssh_modal(&mut self, ctx: &egui::Context, mut host: String, mut path: String) -> Option<Modal> {
@@ -1405,6 +1435,7 @@ impl App {
                     Verdict::Ok => (Icon::Check, theme.ok, None),
                     Verdict::Caution(why) => (Icon::Warning, theme.warn, Some(tr_reason(why))),
                     Verdict::Forbidden(why) => (Icon::Shield, theme.danger, Some(trf("protected, will be skipped: {reason}", &[("reason", &tr_reason(why))]))),
+                    Verdict::AskFirst(why) => (Icon::Warning, theme.warn, Some(tr_reason(why))),
                 };
                 p.rect_filled(r, cr(10.0), with_alpha(theme.bg_bottom, 0.45));
                 widgets::draw_icon(p, icon, Rect::from_center_size(Pos2::new(r.left() + 18.0, r.center().y), Vec2::splat(14.0)), col);
@@ -1651,6 +1682,7 @@ impl App {
                     Verdict::Ok => (Icon::Check, theme.ok, None),
                     Verdict::Caution(why) => (Icon::Warning, theme.warn, Some(tr_reason(why))),
                     Verdict::Forbidden(why) => (Icon::Shield, theme.danger, Some(trf("protected, will be skipped: {reason}", &[("reason", &tr_reason(why))]))),
+                    Verdict::AskFirst(why) => (Icon::Warning, theme.warn, Some(tr_reason(why))),
                 };
                 p.rect_filled(r, cr(10.0), with_alpha(theme.bg_bottom, 0.45));
                 widgets::draw_icon(p, icon, Rect::from_center_size(Pos2::new(r.left() + 18.0, r.center().y), Vec2::splat(14.0)), col);
@@ -1873,3 +1905,34 @@ fn theme_swatch(ui: &mut Ui, r: Rect, t: &Theme, selected: bool, time: f64) -> e
     p.rect_stroke(rr, cr(12.0), Stroke::new(1.0 + 1.5 * s, lerp_color(with_alpha(t.stroke, 0.8), t.accent, s.max(h * 0.5))), egui::StrokeKind::Inside);
     resp
 }
+
+/// `YYYYMMDD-HHMMSS` from the system clock, for the export file name.
+fn chrono_stamp() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    // UTC date from days since epoch, simple loop (at most a few thousand years of days)
+    let mut days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let mut year: i64 = 1970;
+    loop {
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        let dy = if leap { 366 } else { 365 };
+        if days < dy {
+            break;
+        }
+        days -= dy;
+        year += 1;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let months = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut month = 1usize;
+    for &len in &months {
+        if days < len {
+            break;
+        }
+        days -= len;
+        month += 1;
+    }
+    format!("{year:04}-{month:02}-{:02}-{:02}{:02}{:02}", days + 1, rem / 3600, (rem % 3600) / 60, rem % 60)
+}
+

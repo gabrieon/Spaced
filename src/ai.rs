@@ -62,6 +62,17 @@ fn verdict_text(v: &Verdict) -> String {
         Verdict::Ok => "ok to delete".into(),
         Verdict::Caution(why) => format!("check first ({why})"),
         Verdict::Forbidden(why) => format!("do not delete ({why})"),
+        Verdict::AskFirst(why) => format!("ask the user first, personal files ({why})"),
+    }
+}
+
+/// Short mark used in the export file (and read back on import).
+fn verdict_mark(v: &Verdict) -> &'static str {
+    match v {
+        Verdict::Ok => "ok",
+        Verdict::Caution(_) => "check",
+        Verdict::Forbidden(_) => "keep",
+        Verdict::AskFirst(_) => "ask-user",
     }
 }
 
@@ -273,70 +284,80 @@ fn post_chat(url: &str, model: &str, key: &str, messages: serde_json::Value) -> 
     Err("The provider returned no text. Check that the model name is right.".into())
 }
 
-/// Lines the export may use, and how many biggest files it lists.
-const EXPORT_NODES: usize = 260;
-const EXPORT_FILES: usize = 20;
-
-/// The text the user copies into any chatbot (ChatGPT, Gemini, Claude, …).
-/// It says what to answer, in a shape this app can read back.
-pub fn export_block(tree: &Tree, free: u64) -> String {
-    let root = tree.get(tree.root);
-    let rules = Rules::current();
-    let mut s = String::new();
-    s.push_str("SquirrelDisk scan. Please tell me what I can delete.\n");
-    s.push_str(&format!("Root: {}\n", tree.root_path));
-    s.push_str(&format!("Total size: {} in {} files\n", fmt_size(root.size), root.files));
-    if free > 0 {
-        s.push_str(&format!("Free space: {}\n", fmt_size(free)));
-    }
-    s.push_str("\nHow to answer:\n");
-    s.push_str("1. Write one path per line, and start each line with DELETE: \n");
-    s.push_str("2. Copy the path text exactly as it is below. Do not shorten or rename it.\n");
-    s.push_str("3. After the path, write two spaces and your reason.\n");
-    s.push_str("4. Never write a path marked [do not delete].\n");
-    s.push_str("5. Do not add other text: no tables, no code fences.\n");
-    s.push_str("\nPATHS (path, size, safety verdict):\n");
-    let min = (root.size / 2000).max(1);
-    let mut left = EXPORT_NODES;
-    export_walk(tree, tree.root, 0, min, &rules, &mut s, &mut left);
-
-    let mut files: Vec<(u64, u32)> = tree
-        .nodes
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| n.kind == Kind::File && n.size > 0)
-        .map(|(i, n)| (n.size, i as u32))
-        .collect();
-    files.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-    if !files.is_empty() {
-        s.push_str("\nBIGGEST FILES (path, size, safety verdict):\n");
-        for (size, id) in files.iter().take(EXPORT_FILES) {
-            s.push_str(&format!("{}  {}  [{}]\n", tree.path(*id), fmt_size(*size), verdict_text(&rules.check(&tree.path(*id)))));
-        }
-    }
-    s
+/// One row of the export file: a folder or a file and its size on disk.
+pub struct ExportRow {
+    pub path: String,
+    pub kind: &'static str,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn export_walk(tree: &Tree, id: u32, depth: usize, min: u64, rules: &Rules, out: &mut String, left: &mut usize) {
-    if *left == 0 || depth >= 5 {
-        return;
+fn md_escape(s: &str) -> String {
+    // A pipe would break the table. A newline cannot occur in our table rows
+    // because we only write names we built; still, flatten it to be safe.
+    s.replace('|', "/").replace('\n', " ").replace('\r', " ")
+}
+
+/// The full scan as one Markdown file the user can attach to any AI chat.
+///
+/// Every folder and every file in the tree gets a row (no size cut-off, no
+/// depth cut-off), largest first inside each folder, with the size in bytes
+/// and in a short form, plus this app's safety mark. The instructions at the
+/// top tell the AI exactly how to answer so Import can read it back.
+pub fn export_markdown(tree: &Tree, free: u64) -> (String, usize, usize) {
+    let root = tree.get(tree.root);
+    let rules = Rules::current();
+    let mut out = String::new();
+    out.push_str("# SquirrelDisk scan\n\n");
+    out.push_str("You are helping me free disk space. Use only the paths in the table below.\n\n");
+    out.push_str(&format!("- Scan root: `{}`\n", tree.root_path));
+    out.push_str(&format!("- Total size: {} bytes ({}) in {} files\n", root.size, fmt_size(root.size), root.files));
+    if free > 0 {
+        out.push_str(&format!("- Free space on this disk: {} bytes ({})\n", free, fmt_size(free)));
     }
-    for child in tree.sorted_children(id) {
-        if *left == 0 {
-            return;
-        }
-        let n = tree.get(child);
-        if n.size < min || matches!(n.kind, Kind::Hidden | Kind::Mount) {
-            continue;
-        }
-        let path = tree.path(child);
-        out.push_str(&format!("{}  {}  [{}]\n", path, fmt_size(n.size), verdict_text(&rules.check(&path))));
-        *left -= 1;
-        if n.kind == Kind::Dir {
-            export_walk(tree, child, depth + 1, min, rules, out, left);
+    out.push_str("\n## How to answer\n\n");
+    out.push_str("1. Never suggest deleting a row marked `keep`.\n");
+    out.push_str("2. Never suggest deleting a row marked `ask-user` unless I first say I do not need it. Personal files (movies, pictures, documents) are mine to decide.\n");
+    out.push_str("3. For `ok` and `check` rows you may suggest deletion. Say in one short sentence why.\n");
+    out.push_str("4. Answer with one line per path, in this exact form:\n\n");
+    out.push_str("```\nDELETE: <exact path from the table>  <your short reason>\n```\n\n");
+    out.push_str("Copy each path exactly as written. Do not shorten it. No table and no extra text in your answer.\n");
+    out.push_str("\n## Every folder and file (largest first)\n\n");
+    out.push_str("| Path | Type | Size (bytes) | Size | Safety |\n");
+    out.push_str("|---|---|---:|---|---|\n");
+
+    let mut files = 0usize;
+    let mut folders = 0usize;
+    // iterative walk, biggest first; root itself is not a row
+    fn walk(tree: &Tree, id: u32, rules: &Rules, out: &mut String, files: &mut usize, folders: &mut usize) {
+        for child in tree.sorted_children(id) {
+            let n = tree.get(child);
+            if matches!(n.kind, Kind::Hidden | Kind::Mount) {
+                continue;
+            }
+            let path = tree.path(child);
+            let (kind, mark) = match n.kind {
+                Kind::Dir => ("folder", verdict_mark(&rules.check(&path))),
+                Kind::File => ("file", verdict_mark(&rules.check(&path))),
+                Kind::SmallFiles => ("small files inside", verdict_mark(&rules.check(&path))),
+                _ => ("item", verdict_mark(&rules.check(&path))),
+            };
+            if n.kind == Kind::File {
+                *files += 1;
+            } else if n.kind == Kind::Dir {
+                *folders += 1;
+            }
+            out.push_str(&format!("| `{}` | {} | {} | {} | {} |\n", md_escape(&path), kind, n.size, fmt_size(n.size), mark));
+            if n.kind == Kind::Dir {
+                walk(tree, child, rules, out, files, folders);
+            }
         }
     }
+    walk(tree, tree.root, &rules, &mut out, &mut files, &mut folders);
+    (out, folders, files)
+}
+
+/// Backwards-compatible name used until the UI switch is complete.
+pub fn export_block(tree: &Tree, free: u64) -> String {
+    export_markdown(tree, free).0
 }
 
 /// Reads the answer of any chatbot: every line that holds a path.
@@ -422,10 +443,21 @@ mod tests {
         let text = export_block(&t, 1024);
         assert!(text.contains("DELETE:"));
         assert!(text.contains("C:\\Users\\Temp"));
+        assert!(text.contains("a.tmp"));
+        assert!(text.contains("| 8 |"));
         let paths = parse_paths("Sure! Here is the list:\nDELETE: C:\\Users\\Temp   old files\n- `C:\\Users`  big\n3. C:\\Windows (49 GB)\n");
         assert_eq!(paths, vec!["C:\\Users\\Temp".to_string(), "C:\\Users".to_string(), "C:\\Windows".to_string()]);
         assert_eq!(resolve(&t, "c:/users/TEMP"), Some(temp));
         assert_eq!(resolve(&t, "C:\\Nope"), None);
+    }
+
+    #[test]
+    fn export_marks_personal_folders_ask_user() {
+        // C:/Movies at the drive root reads as personal files on Windows rules
+        let r = crate::safety::Rules::for_os(crate::safety::Os::Windows, Some("C:/Users/greyd"));
+        assert!(r.check("C:/Movies/film.mkv").is_ask_first());
+        assert!(r.check("C:/Users/greyd/Videos/a.mp4").is_ask_first());
+        assert!(!r.check("C:/Users/greyd/AppData/Local/Temp/x.tmp").is_ask_first());
     }
 
     #[test]

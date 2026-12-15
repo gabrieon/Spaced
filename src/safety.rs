@@ -10,11 +10,18 @@ pub enum Verdict {
     Ok,
     Caution(String),
     Forbidden(String),
+    /// Personal files (Movies, Pictures, Documents...). The app itself allows
+    /// deleting them, but an outside answer (an AI chat) must not make the
+    /// app queue them silently: import skips them unless the user asks.
+    AskFirst(String),
 }
 
 impl Verdict {
     pub fn is_forbidden(&self) -> bool {
         matches!(self, Verdict::Forbidden(_))
+    }
+    pub fn is_ask_first(&self) -> bool {
+        matches!(self, Verdict::AskFirst(_))
     }
 }
 
@@ -69,13 +76,16 @@ pub struct Rules {
     forbidden_exact: Vec<String>,
     /// Content of these requires caution.
     caution_trees: Vec<String>,
+    /// Personal folders: contents need an explicit user decision before an
+    /// outside (imported) answer may queue them.
+    ask_first_trees: Vec<String>,
     os: Os,
 }
 
 impl Rules {
     pub fn for_os(os: Os, home: Option<&str>) -> Rules {
         let h = home.map(|h| norm(h, os));
-        let mut r = Rules { forbidden_trees: vec![], forbidden_exact: vec![], caution_trees: vec![], os };
+        let mut r = Rules { forbidden_trees: vec![], forbidden_exact: vec![], caution_trees: vec![], ask_first_trees: vec![], os };
         let t = |v: &mut Vec<String>, items: &[&str]| v.extend(items.iter().map(|s| norm(s, os)));
         match os {
             Os::Mac | Os::Linux => {
@@ -104,13 +114,16 @@ impl Rules {
                 if let Some(h) = &h {
                     r.forbidden_exact.push(h.clone());
                     for sub in ["Library", "Documents", "Desktop", "Pictures", "Music", "Movies", "Downloads", ".config", ".local", "Applications"] {
-                        r.forbidden_exact.push(format!("{h}/{sub}"));
+                        r.forbidden_exact.push(norm(&format!("{h}/{sub}"), os));
+                    }
+                    for sub in ["Documents", "Desktop", "Pictures", "Music", "Movies", "Downloads"] {
+                        r.ask_first_trees.push(norm(&format!("{h}/{sub}"), os));
                     }
                     for sub in [".ssh", ".gnupg", "Library/Keychains", ".password-store", "Library/Mobile Documents"] {
-                        r.forbidden_trees.push(format!("{h}/{sub}"));
+                        r.forbidden_trees.push(norm(&format!("{h}/{sub}"), os));
                     }
                     for sub in ["Library", ".config", ".local/share"] {
-                        r.caution_trees.push(format!("{h}/{sub}"));
+                        r.caution_trees.push(norm(&format!("{h}/{sub}"), os));
                     }
                 }
             }
@@ -128,10 +141,14 @@ impl Rules {
                     &["C:/", "C:/Program Files", "C:/Program Files (x86)", "C:/ProgramData", "C:/Users", "C:/Users/Public"],
                 );
                 t(&mut r.caution_trees, &["C:/Program Files", "C:/Program Files (x86)", "C:/ProgramData"]);
+                t(&mut r.ask_first_trees, &["C:/Movies", "C:/Videos", "C:/Pictures"]);
                 if let Some(h) = &h {
                     r.forbidden_exact.push(h.clone());
                     for sub in ["AppData", "AppData/Local", "AppData/Roaming", "AppData/LocalLow", "Documents", "Desktop", "Downloads", "Pictures"] {
-                        r.forbidden_exact.push(format!("{h}/{sub}"));
+                        r.forbidden_exact.push(norm(&format!("{h}/{sub}"), os));
+                    }
+                    for sub in ["Documents", "Desktop", "Downloads", "Pictures", "Music", "Videos", "Movies"] {
+                        r.ask_first_trees.push(norm(&format!("{h}/{sub}"), os));
                     }
                     r.forbidden_trees.push(format!("{h}/ntuser.dat"));
                     r.caution_trees.push(format!("{h}/AppData"));
@@ -164,6 +181,11 @@ impl Rules {
         if self.os != Os::Windows {
             if (p.starts_with("/Volumes/") && depth == 2) || (p.starts_with("/mnt/") && depth == 2) || (p.starts_with("/media/") && depth <= 3) {
                 return Verdict::Forbidden("this is a mounted volume".into());
+            }
+        }
+        for c in &self.ask_first_trees {
+            if p != *c && is_under(&p, c) {
+                return Verdict::AskFirst(format!("personal files in {c}"));
             }
         }
         for f in &self.forbidden_trees {
@@ -207,9 +229,9 @@ mod tests {
         assert!(r.check("/usr").is_forbidden());
         assert!(matches!(r.check("/Applications/Foo.app"), Verdict::Caution(_)));
         assert!(matches!(r.check("/Users/me/Library/Caches/foo"), Verdict::Caution(_)));
-        assert_eq!(r.check("/Users/me/Downloads/big.iso"), Verdict::Ok);
+        assert!(r.check("/Users/me/Downloads/big.iso").is_ask_first());
         assert_eq!(r.check("/Users/me/projects/node_modules"), Verdict::Ok);
-        assert_eq!(r.check("/Users/me/Downloads/big.iso"), Verdict::Ok);
+        assert!(r.check("/Users/me/Downloads/big.iso").is_ask_first());
         assert!(r.check("/Users/me/Downloads").is_forbidden());
     }
 
@@ -221,7 +243,9 @@ mod tests {
         assert!(r.check("C:\\Users\\Me").is_forbidden());
         assert!(r.check("C:\\pagefile.sys").is_forbidden());
         assert!(matches!(r.check("C:\\Program Files\\Foo"), Verdict::Caution(_)));
-        assert_eq!(r.check("C:\\Users\\Me\\Videos\\x.mp4"), Verdict::Ok);
+        assert!(r.check("C:\\Movies\\film.mkv").is_ask_first());
+        assert!(r.check("C:\\Users\\Me\\Pictures\\a.jpg").is_ask_first());
+        assert!(r.check("C:\\Users\\Me\\Videos\\x.mp4").is_ask_first());
         assert_eq!(r.check("D:\\stuff"), Verdict::Ok);
     }
 }

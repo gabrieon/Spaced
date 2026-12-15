@@ -191,7 +191,7 @@ impl App {
                         self.open_compare(place);
                     }
                 }
-                Ok("share") => self.open_modal(Modal::Share { session: 0, pasted: String::new(), scroll: 0.0, content_h: 0.0 }),
+                Ok("share") | Ok("export") => self.open_modal(Modal::ExportImport { session: 0, pasted: String::new(), scroll: 0.0, content_h: 0.0, include_personal: false }),
                 Ok("ai-chat") => {
                     let (key, url, model) = (self.settings.ai_key.clone(), self.settings.ai_url.clone(), self.settings.ai_model.clone());
                     let mut chat = vec![crate::ai::Turn::me(crate::ai::DEFAULT_QUESTION)];

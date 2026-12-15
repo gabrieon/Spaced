@@ -535,7 +535,7 @@ pub enum Modal {
 
     /// Send the scan structure to any chatbot, then read its answer back.
 
-    Share { session: usize, pasted: String, scroll: f32, content_h: f32 },
+    ExportImport { session: usize, pasted: String, scroll: f32, content_h: f32, include_personal: bool },
 
     /// Duplicates: confirm removing the selected copies, then follow it.
 
