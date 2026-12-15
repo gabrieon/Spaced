@@ -124,10 +124,16 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        let mut s: Settings = Self::path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let path = Self::path();
+        let raw = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
+        let mut s: Settings = raw.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+        // Old builds kept the counted-savings map in settings.json. Move
+        // its entries to their own file once, and drop the old key.
+        if let Some(raw) = raw.as_deref() {
+            if raw.contains("compressed_counted") {
+                crate::compress::migrate_counted(raw, path.as_deref());
+            }
+        }
         // A file written by the upstream app asks for updates from the
         // old feed. That build would replace this fork, so turn it off
         // once. The two rows in Settings still work.

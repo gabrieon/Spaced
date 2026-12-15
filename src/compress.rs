@@ -458,6 +458,44 @@ fn save_counted(by_path: &std::collections::HashMap<String, u64>) {
     }
 }
 
+/// Splits the old counted-savings key out of settings JSON. Returns the
+/// settings without that key, and its entries sorted by path.
+fn take_old_counted(settings: &str) -> Option<(serde_json::Value, Vec<(String, u64)>)> {
+    let mut value: serde_json::Value = serde_json::from_str(settings).ok()?;
+    let old = value.as_object_mut()?.remove("compressed_counted")?;
+    let mut entries: Vec<(String, u64)> = old
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(path, bytes)| bytes.as_u64().filter(|n| *n > 0).map(|n| (path.clone(), n)))
+                .collect()
+        })
+        .unwrap_or_default();
+    entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Some((value, entries))
+}
+
+/// Moves old counted-savings entries from settings.json into the map file,
+/// once, and drops the old key from settings.json. After that the key is
+/// gone, so this runs no more. Demo runs never touch the files.
+pub fn migrate_counted(old_settings: &str, settings_path: Option<&Path>) {
+    if crate::scan::demo::enabled() {
+        return;
+    }
+    let Some((value, entries)) = take_old_counted(old_settings) else { return };
+    let mut counted = load_counted();
+    for (path, bytes) in entries {
+        let slot = counted.entry(path).or_insert(0);
+        *slot = slot.saturating_add(bytes);
+    }
+    save_counted(&counted);
+    if let Some(p) = settings_path {
+        if let Ok(s) = serde_json::to_string_pretty(&value) {
+            let _ = std::fs::write(p, s);
+        }
+    }
+}
+
 /// Applies one finished compress or stop job to the counted-savings map
 /// and the saved-so-far total. It reads the map file only when the job has
 /// entries to apply, and writes the file only when the map changed.
@@ -869,6 +907,18 @@ mod tests {
         total = total.saturating_sub(removed);
         assert_eq!(total, 925);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The old counted-savings key leaves settings JSON with its entries.
+    #[test]
+    fn old_counted_key_leaves_settings_json() {
+        let old = r#"{"theme":"Snow","compressed_saved":700,"compressed_counted":{"C:\\a.txt":120,"C:\\b.txt":80,"C:\\zero.txt":0}}"#;
+        let (value, entries) = take_old_counted(old).unwrap();
+        assert!(value.get("compressed_counted").is_none());
+        assert_eq!(value["theme"], "Snow");
+        assert_eq!(value["compressed_saved"], 700);
+        assert_eq!(entries, vec![("C:\\a.txt".to_string(), 120), ("C:\\b.txt".to_string(), 80)]);
+        assert!(take_old_counted(r#"{"theme":"Snow"}"#).is_none());
     }
 
     /// Stopping files that were compressed before the total existed must
