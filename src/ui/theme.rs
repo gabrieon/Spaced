@@ -50,10 +50,9 @@ const fn c(r: u8, g: u8, b: u8) -> Color32 {
 }
 
 pub fn all() -> Vec<Theme> {
-    let v = vec![
-        Theme {
-            // Apple system grey background, white cards on top.
-            name: "Snow",
+    let default = Theme {
+            // Default light theme.
+            name: "Default",
             dark: false,
             bg_top: c(0xdb, 0xdb, 0xde),
             bg_bottom: c(0xe5, 0xe5, 0xe8),
@@ -68,9 +67,10 @@ pub fn all() -> Vec<Theme> {
             danger: c(0xff, 0x3b, 0x30),
             ok: c(0x28, 0xa7, 0x45),
             warn: c(0xff, 0x95, 0x00),
+            // Restrained cool spectrum: blue, cyan, teal, and indigo only.
             wheel: &[
-                [0x00, 0x7a, 0xff], [0x32, 0xad, 0xe6], [0x00, 0xc7, 0xbe], [0x34, 0xc7, 0x59], [0xff, 0xcc, 0x00],
-                [0xff, 0x95, 0x00], [0xff, 0x3b, 0x30], [0xff, 0x2d, 0x55], [0x64, 0xd2, 0xff],
+                [0x4f, 0x8f, 0xff], [0x36, 0xb8, 0xd1], [0x42, 0xa9, 0x95],
+                [0x68, 0x83, 0xd8], [0x83, 0x70, 0xc8],
             ],
             neutral: c(0xc7, 0xc7, 0xcc),
             depth_light: -0.02,
@@ -91,253 +91,25 @@ pub fn all() -> Vec<Theme> {
             m3_outline_variant: c(0, 0, 0),
             m3_error_container: c(0, 0, 0),
             m3_on_error_container: c(0, 0, 0),
-        },
-        Theme {
-            name: "Midnight Neon",
-            dark: true,
-            bg_top: c(0x0d, 0x12, 0x24),
-            bg_bottom: c(0x05, 0x07, 0x10),
-            surface: c(0x16, 0x1e, 0x36),
-            surface_hi: c(0x20, 0x2b, 0x4a),
-            stroke: c(0x27, 0x34, 0x58),
-            text: c(0xe8, 0xf1, 0xff),
-            text_dim: c(0x9a, 0xab, 0xcc),
-            text_faint: c(0x5a, 0x69, 0x8c),
-            accent: c(0x00, 0xe5, 0xff),
-            accent2: c(0xff, 0x2e, 0xd1),
-            danger: c(0xff, 0x3b, 0x6b),
-            ok: c(0x39, 0xff, 0x9c),
-            warn: c(0xff, 0xc4, 0x00),
-            wheel: &[
-                [0x00, 0xe5, 0xff], [0x2f, 0x7b, 0xff], [0x7a, 0x3c, 0xff], [0xc9, 0x2e, 0xff], [0xff, 0x2e, 0xd1],
-                [0xff, 0x3b, 0x6b], [0xff, 0x8a, 0x00], [0xff, 0xe1, 0x00], [0x39, 0xff, 0x9c],
-            ],
-            neutral: c(0x4a, 0x58, 0x7a),
-            depth_light: 0.03,
-            m3_primary: c(0, 0, 0),
-            m3_on_primary: c(0, 0, 0),
-            m3_primary_container: c(0, 0, 0),
-            m3_on_primary_container: c(0, 0, 0),
-            m3_secondary_container: c(0, 0, 0),
-            m3_on_secondary_container: c(0, 0, 0),
-            m3_tertiary_container: c(0, 0, 0),
-            m3_on_tertiary_container: c(0, 0, 0),
-            m3_surface_container_lowest: c(0, 0, 0),
-            m3_surface_container_low: c(0, 0, 0),
-            m3_surface_container: c(0, 0, 0),
-            m3_surface_container_high: c(0, 0, 0),
-            m3_surface_container_highest: c(0, 0, 0),
-            m3_outline: c(0, 0, 0),
-            m3_outline_variant: c(0, 0, 0),
-            m3_error_container: c(0, 0, 0),
-            m3_on_error_container: c(0, 0, 0),
-        },
-        Theme {
-            name: "Autumn Forest",
-            dark: true,
-            bg_top: c(0x1e, 0x2a, 0x22),
-            bg_bottom: c(0x10, 0x18, 0x13),
-            surface: c(0x28, 0x37, 0x2d),
-            surface_hi: c(0x33, 0x46, 0x39),
-            stroke: c(0x3a, 0x4f, 0x41),
-            text: c(0xf3, 0xee, 0xe0),
-            text_dim: c(0xb8, 0xb4, 0x9c),
-            text_faint: c(0x77, 0x7f, 0x6c),
-            accent: c(0xe0, 0x8e, 0x3a),
-            accent2: c(0xd4, 0xb8, 0x5a),
-            danger: c(0xd9, 0x4a, 0x38),
-            ok: c(0x9c, 0xc9, 0x5a),
-            warn: c(0xe8, 0xb0, 0x3a),
-            wheel: &[
-                [0x8a, 0x3b, 0x1f], [0xc2, 0x5a, 0x2a], [0xe0, 0x8e, 0x3a], [0xe8, 0xc0, 0x5a], [0xb8, 0xc4, 0x4a],
-                [0x6f, 0xa8, 0x4f], [0x3f, 0x8a, 0x5e], [0x5a, 0x7a, 0x3a], [0xa0, 0x5a, 0x3a],
-            ],
-            neutral: c(0x5f, 0x6b, 0x5c),
-            depth_light: 0.03,
-            m3_primary: c(0, 0, 0),
-            m3_on_primary: c(0, 0, 0),
-            m3_primary_container: c(0, 0, 0),
-            m3_on_primary_container: c(0, 0, 0),
-            m3_secondary_container: c(0, 0, 0),
-            m3_on_secondary_container: c(0, 0, 0),
-            m3_tertiary_container: c(0, 0, 0),
-            m3_on_tertiary_container: c(0, 0, 0),
-            m3_surface_container_lowest: c(0, 0, 0),
-            m3_surface_container_low: c(0, 0, 0),
-            m3_surface_container: c(0, 0, 0),
-            m3_surface_container_high: c(0, 0, 0),
-            m3_surface_container_highest: c(0, 0, 0),
-            m3_outline: c(0, 0, 0),
-            m3_outline_variant: c(0, 0, 0),
-            m3_error_container: c(0, 0, 0),
-            m3_on_error_container: c(0, 0, 0),
-        },
-        Theme {
-            name: "Dracula",
-            dark: true,
-            bg_top: c(0x2c, 0x2e, 0x3e),
-            bg_bottom: c(0x1e, 0x1f, 0x29),
-            surface: c(0x38, 0x3a, 0x4d),
-            surface_hi: c(0x44, 0x47, 0x5a),
-            stroke: c(0x4a, 0x4d, 0x63),
-            text: c(0xf8, 0xf8, 0xf2),
-            text_dim: c(0xbd, 0xc0, 0xd6),
-            text_faint: c(0x72, 0x77, 0x96),
-            accent: c(0xbd, 0x93, 0xf9),
-            accent2: c(0xff, 0x79, 0xc6),
-            danger: c(0xff, 0x55, 0x55),
-            ok: c(0x50, 0xfa, 0x7b),
-            warn: c(0xf1, 0xfa, 0x8c),
-            wheel: &[
-                [0x8b, 0xe9, 0xfd], [0xbd, 0x93, 0xf9], [0xff, 0x79, 0xc6], [0xff, 0x55, 0x55], [0xff, 0xb8, 0x6c],
-                [0xf1, 0xfa, 0x8c], [0x50, 0xfa, 0x7b],
-            ],
-            neutral: c(0x62, 0x72, 0xa4),
-            depth_light: 0.03,
-            m3_primary: c(0, 0, 0),
-            m3_on_primary: c(0, 0, 0),
-            m3_primary_container: c(0, 0, 0),
-            m3_on_primary_container: c(0, 0, 0),
-            m3_secondary_container: c(0, 0, 0),
-            m3_on_secondary_container: c(0, 0, 0),
-            m3_tertiary_container: c(0, 0, 0),
-            m3_on_tertiary_container: c(0, 0, 0),
-            m3_surface_container_lowest: c(0, 0, 0),
-            m3_surface_container_low: c(0, 0, 0),
-            m3_surface_container: c(0, 0, 0),
-            m3_surface_container_high: c(0, 0, 0),
-            m3_surface_container_highest: c(0, 0, 0),
-            m3_outline: c(0, 0, 0),
-            m3_outline_variant: c(0, 0, 0),
-            m3_error_container: c(0, 0, 0),
-            m3_on_error_container: c(0, 0, 0),
-        },
-        Theme {
-            name: "Nordic",
-            dark: true,
-            bg_top: c(0x34, 0x3b, 0x4a),
-            bg_bottom: c(0x26, 0x2b, 0x36),
-            surface: c(0x3e, 0x46, 0x57),
-            surface_hi: c(0x4a, 0x53, 0x66),
-            stroke: c(0x4c, 0x56, 0x6a),
-            text: c(0xec, 0xef, 0xf4),
-            text_dim: c(0xc0, 0xc8, 0xd6),
-            text_faint: c(0x81, 0x8c, 0xa1),
-            accent: c(0x88, 0xc0, 0xd0),
-            accent2: c(0xb4, 0x8e, 0xad),
-            danger: c(0xbf, 0x61, 0x6a),
-            ok: c(0xa3, 0xbe, 0x8c),
-            warn: c(0xeb, 0xcb, 0x8b),
-            wheel: &[
-                [0x5e, 0x81, 0xac], [0x81, 0xa1, 0xc1], [0x88, 0xc0, 0xd0], [0x8f, 0xbc, 0xbb], [0xa3, 0xbe, 0x8c],
-                [0xeb, 0xcb, 0x8b], [0xd0, 0x87, 0x70], [0xbf, 0x61, 0x6a], [0xb4, 0x8e, 0xad],
-            ],
-            neutral: c(0x61, 0x6e, 0x88),
-            depth_light: 0.03,
-            m3_primary: c(0, 0, 0),
-            m3_on_primary: c(0, 0, 0),
-            m3_primary_container: c(0, 0, 0),
-            m3_on_primary_container: c(0, 0, 0),
-            m3_secondary_container: c(0, 0, 0),
-            m3_on_secondary_container: c(0, 0, 0),
-            m3_tertiary_container: c(0, 0, 0),
-            m3_on_tertiary_container: c(0, 0, 0),
-            m3_surface_container_lowest: c(0, 0, 0),
-            m3_surface_container_low: c(0, 0, 0),
-            m3_surface_container: c(0, 0, 0),
-            m3_surface_container_high: c(0, 0, 0),
-            m3_surface_container_highest: c(0, 0, 0),
-            m3_outline: c(0, 0, 0),
-            m3_outline_variant: c(0, 0, 0),
-            m3_error_container: c(0, 0, 0),
-            m3_on_error_container: c(0, 0, 0),
-        },
-        Theme {
-            name: "Sunset",
-            dark: true,
-            bg_top: c(0x3a, 0x1a, 0x2e),
-            bg_bottom: c(0x1c, 0x0c, 0x1c),
-            surface: c(0x4a, 0x24, 0x3b),
-            surface_hi: c(0x5c, 0x2e, 0x49),
-            stroke: c(0x63, 0x34, 0x50),
-            text: c(0xff, 0xf1, 0xe8),
-            text_dim: c(0xe0, 0xb8, 0xb4),
-            text_faint: c(0x9c, 0x70, 0x80),
-            accent: c(0xff, 0x8c, 0x5a),
-            accent2: c(0xff, 0xd1, 0x66),
-            danger: c(0xff, 0x3d, 0x5e),
-            ok: c(0xc6, 0xe3, 0x77),
-            warn: c(0xff, 0xd1, 0x66),
-            wheel: &[
-                [0x5b, 0x2a, 0x86], [0x9a, 0x2f, 0x8e], [0xd9, 0x3b, 0x7a], [0xff, 0x5a, 0x5f], [0xff, 0x8c, 0x5a],
-                [0xff, 0xb8, 0x5c], [0xff, 0xe0, 0x7a], [0xff, 0xa6, 0x9e],
-            ],
-            neutral: c(0x7a, 0x55, 0x6a),
-            depth_light: 0.03,
-            m3_primary: c(0, 0, 0),
-            m3_on_primary: c(0, 0, 0),
-            m3_primary_container: c(0, 0, 0),
-            m3_on_primary_container: c(0, 0, 0),
-            m3_secondary_container: c(0, 0, 0),
-            m3_on_secondary_container: c(0, 0, 0),
-            m3_tertiary_container: c(0, 0, 0),
-            m3_on_tertiary_container: c(0, 0, 0),
-            m3_surface_container_lowest: c(0, 0, 0),
-            m3_surface_container_low: c(0, 0, 0),
-            m3_surface_container: c(0, 0, 0),
-            m3_surface_container_high: c(0, 0, 0),
-            m3_surface_container_highest: c(0, 0, 0),
-            m3_outline: c(0, 0, 0),
-            m3_outline_variant: c(0, 0, 0),
-            m3_error_container: c(0, 0, 0),
-            m3_on_error_container: c(0, 0, 0),
-        },
-        Theme {
-            name: "Paper",
-            dark: false,
-            bg_top: c(0xfb, 0xf8, 0xf3),
-            bg_bottom: c(0xee, 0xe9, 0xe0),
-            surface: c(0xff, 0xff, 0xff),
-            surface_hi: c(0xf1, 0xec, 0xe4),
-            stroke: c(0xdd, 0xd5, 0xc8),
-            text: c(0x2b, 0x25, 0x1f),
-            text_dim: c(0x6b, 0x61, 0x57),
-            text_faint: c(0xa3, 0x98, 0x8b),
-            accent: c(0xd9, 0x6c, 0x2c),
-            accent2: c(0x3f, 0x7c, 0xac),
-            danger: c(0xd6, 0x33, 0x3f),
-            ok: c(0x4f, 0x9d, 0x4a),
-            warn: c(0xd9, 0x96, 0x1c),
-            wheel: &[
-                [0x3f, 0x7c, 0xac], [0x6a, 0x5a, 0xcd], [0xb0, 0x4f, 0xb6], [0xe0, 0x5a, 0x7a], [0xe8, 0x7a, 0x3c],
-                [0xe8, 0xb4, 0x2c], [0x9c, 0xc0, 0x3a], [0x3f, 0xad, 0x6a], [0x2a, 0xa8, 0xa8],
-            ],
-            neutral: c(0xb8, 0xae, 0xa0),
-            depth_light: -0.02,
-            m3_primary: c(0, 0, 0),
-            m3_on_primary: c(0, 0, 0),
-            m3_primary_container: c(0, 0, 0),
-            m3_on_primary_container: c(0, 0, 0),
-            m3_secondary_container: c(0, 0, 0),
-            m3_on_secondary_container: c(0, 0, 0),
-            m3_tertiary_container: c(0, 0, 0),
-            m3_on_tertiary_container: c(0, 0, 0),
-            m3_surface_container_lowest: c(0, 0, 0),
-            m3_surface_container_low: c(0, 0, 0),
-            m3_surface_container: c(0, 0, 0),
-            m3_surface_container_high: c(0, 0, 0),
-            m3_surface_container_highest: c(0, 0, 0),
-            m3_outline: c(0, 0, 0),
-            m3_outline_variant: c(0, 0, 0),
-            m3_error_container: c(0, 0, 0),
-            m3_on_error_container: c(0, 0, 0),
-        },
-    ];
-    let mut v = v;
-    for t in &mut v {
-        m3(t);
-    }
-    v
+        };
+    let mut dark = default.clone();
+    dark.name = "Dark";
+    dark.dark = true;
+    dark.bg_top = c(0x20, 0x21, 0x24);
+    dark.bg_bottom = c(0x16, 0x17, 0x19);
+    dark.surface = c(0x2b, 0x2c, 0x30);
+    dark.surface_hi = c(0x36, 0x37, 0x3c);
+    dark.stroke = c(0x48, 0x49, 0x4f);
+    dark.text = c(0xf1, 0xf1, 0xf3);
+    dark.text_dim = c(0xb0, 0xb1, 0xb7);
+    dark.text_faint = c(0x7f, 0x81, 0x89);
+    dark.accent = c(0x78, 0xb0, 0xff);
+    dark.accent2 = c(0x9a, 0xc7, 0xff);
+    dark.neutral = c(0x50, 0x51, 0x57);
+    dark.depth_light = 0.03;
+    let mut themes = vec![default, dark];
+    for t in &mut themes { m3(t); }
+    themes
 }
 
 /// Derives the Material 3 tokens from a theme's own colours, so every named
@@ -370,8 +142,8 @@ fn m3(t: &mut Theme) {
 
 pub fn by_name(name: &str) -> Theme {
     let v = all();
-    // the old purple default is gone: saved settings fall back to the white theme
-    let name = if name == "Hazelnut" { "Snow" } else { name };
+    // Migrate existing installs from the former default and removed themes.
+    let name = if name == "Snow" || !["Default", "Dark"].contains(&name) { "Default" } else { name };
     v.iter().find(|t| t.name == name).cloned().unwrap_or_else(|| v[0].clone())
 }
 
