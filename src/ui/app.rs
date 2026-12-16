@@ -104,10 +104,6 @@ pub struct Session {
 
     pub anim: Animator,
 
-    pub treemap: super::treemap::TreemapState,
-
-    pub icicle: super::treemap::TreemapState,
-
     pub layout_sig: (u64, View, usize, i32, String),
 
     pub last_layout: Instant,
@@ -177,6 +173,17 @@ pub struct Session {
 
     pub facts_at: Instant,
 
+    /// Text typed in the list search box.
+    pub search: String,
+
+    /// Smallest row to show: 0 all, 1 100 MB, 2 1 GB, 3 10 GB.
+    pub min_size: u8,
+
+    /// Sizes of this folder in the saved scans, oldest first.
+    pub trend: Vec<u64>,
+
+    pub trend_sig: (u64, u32),
+
 }
 
 impl Session {
@@ -222,10 +229,6 @@ impl Session {
             fwd: Vec::new(),
 
             anim: Animator::default(),
-
-            treemap: Default::default(),
-
-            icicle: Default::default(),
 
             layout_sig: (0, root, 0, 0, String::new()),
 
@@ -281,6 +284,14 @@ impl Session {
             facts_sig: (0, u32::MAX, 0),
 
             facts_at: Instant::now() - Duration::from_secs(60),
+
+            search: String::new(),
+
+            min_size: 0,
+
+            trend: Vec::new(),
+
+            trend_sig: (0, u32::MAX),
 
         }
 
@@ -452,6 +463,8 @@ pub enum Screen {
 
     Settings,
 
+    Cleanup,
+
 }
 
 pub struct DeleteItem {
@@ -550,13 +563,16 @@ pub enum Modal {
 
     /// Send the scan structure to any chatbot, then read its answer back.
 
-    ExportImport { session: usize, pasted: String, scroll: f32, content_h: f32, include_personal: bool },
+    ExportImport { session: usize, pasted: String, scroll: f32, content_h: f32, include_personal: bool, export_text: String, export_folders: usize, export_files: usize, preview: Option<crate::ai::ImportPreview>, preview_for: (u64, bool, u64) },
 
     /// Duplicates: confirm removing the selected copies, then follow it.
 
     DupesConfirm { ack: bool, permanent: bool },
 
     DupesRemoving { finished_at: Option<Instant> },
+
+    /// Empty the system Trash after a confirmation.
+    EmptyTrash { count: usize, bytes: u64 },
 
 }
 
@@ -622,6 +638,8 @@ pub struct App {
 
     pub time: f64,
 
+    pub home_anim: Animator,
+
     pub dt: f32,
 
     pub last_frame: Instant,
@@ -678,6 +696,9 @@ pub struct App {
 
     pub home_content_h: f32,
 
+    /// Mount of the disk selected on Home (`None` = the boot disk).
+    pub home_disk: Option<String>,
+
     /// Last time we asked GitHub for a new version.
 
     pub update_checked: Instant,
@@ -731,12 +752,26 @@ pub struct App {
     pub compress_level: usize,
 
     /// Saved scans, read once. Refreshed when a scan finishes or Home opens.
-    pub home_history: Vec<crate::history::Snapshot>,
-
+        pub home_history: Vec<crate::history::Snapshot>,
     pub home_history_dirty: bool,
+    /// Cached home disk layout: (mount, total bytes, segments).
+    pub home_disk_cache: Option<(String, u64, Vec<super::sunburst::Seg>)>,
 
     /// What-changed state (saved scans), once opened.
     pub compare: super::compare::CompareState,
+
+    /// The Clean up screen: plan, developer junk, compression and history.
+    pub cleanup: super::cleanup::CleanupState,
+
+    /// Cached Export/Import text: (session, tree version, text, folders, files).
+    pub export_cache: Option<(usize, u64, String, usize, usize)>,
+    /// Cached import preview: (hash of pasted text, include_personal, tree version, preview).
+    pub preview_cache: Option<(u64, bool, u64, crate::ai::ImportPreview)>,
+
+    /// Trash size, read in the background when Home opens.
+    pub trash: Option<(usize, u64)>,
+
+    pub trash_at: Instant,
 
 }
 
@@ -926,6 +961,8 @@ impl App {
 
         let mut settings = Settings::load();
 
+        crate::safety::set_protected(settings.protected.clone());
+
         // Drop counted-savings entries whose file is gone or no longer
         // compressed, so files deleted outside the app get cleaned up
         // even when no compress job runs. Their saving leaves the total.
@@ -933,12 +970,6 @@ impl App {
         if pruned > 0 {
             settings.compressed_saved = settings.compressed_saved.saturating_sub(pruned);
             settings.save();
-        }
-
-        if let Ok(style) = std::env::var("SQUIRRELDISK_CHART") {
-
-            settings.chart_style = style;
-
         }
 
         let lang = crate::i18n::resolve(&std::env::var("SQUIRRELDISK_LANG").unwrap_or_else(|_| settings.language.clone()));
@@ -1001,6 +1032,8 @@ impl App {
 
         }
 
+        crate::activity::start();
+
         // `squirreldisk scan` asks this window before it scans by itself
 
         // (never the made-up disks of the demo)
@@ -1051,6 +1084,8 @@ impl App {
 
             time: 0.0,
 
+            home_anim: Animator::default(),
+
             dt: 0.016,
 
             last_frame: Instant::now(),
@@ -1090,6 +1125,8 @@ impl App {
 
             home_content_h: 0.0,
 
+            home_disk: None,
+
             update_checked: Instant::now(),
 
             update_prompted: None,
@@ -1124,11 +1161,19 @@ impl App {
 
             compress_level: 1,
 
-            home_history: Vec::new(),
-
+                        home_history: Vec::new(),
             home_history_dirty: true,
+            home_disk_cache: None,
 
             compare: Default::default(),
+
+            cleanup: Default::default(),
+            export_cache: None,
+            preview_cache: None,
+
+            trash: None,
+
+            trash_at: Instant::now() - Duration::from_secs(600),
 
             settings,
 
@@ -1182,7 +1227,7 @@ impl App {
 
                 Screen::Session(i) => self.sessions.get(i).filter(|s| s.is_scanning()),
 
-                Screen::Home | Screen::Dupes | Screen::Compare | Screen::Settings => None,
+                Screen::Home | Screen::Dupes | Screen::Compare | Screen::Settings | Screen::Cleanup => None,
 
             };
 
@@ -1488,6 +1533,13 @@ impl App {
 
     }
 
+    /// Opens the Clean up screen on a scan.
+    pub fn open_cleanup(&mut self, session: usize) {
+        self.cleanup.session = session;
+        self.cleanup.reload();
+        self.screen = Screen::Cleanup;
+    }
+
     pub fn open_modal(&mut self, m: Modal) {
 
         self.modal = Some(m);
@@ -1504,7 +1556,7 @@ impl App {
     }
 
     pub fn goto_home(&mut self) {
-        if self.screen != Screen::Home {
+        if self.screen != Screen::Home && self.home_history_dirty {
             self.refresh_home_history();
         }
         self.screen = Screen::Home;
@@ -2179,6 +2231,8 @@ impl eframe::App for App {
 
             Screen::Settings => self.settings_ui(ui, screen),
 
+            Screen::Cleanup => self.cleanup_ui(ui, screen),
+
             Screen::Session(i) => {
 
                 if i < self.sessions.len() {
@@ -2223,6 +2277,43 @@ impl eframe::App for App {
 
         }
 
+        // arrow keys move the selection in the list, Enter opens it
+        if let Screen::Session(si) = self.screen {
+            if self.modal.is_none() && !ctx.egui_wants_keyboard_input() {
+                let (up, down, enter) = ctx.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::Enter)));
+                if up || down || enter {
+                    let s = &mut self.sessions[si];
+                    let (kids, cur) = {
+                        let t = s.tree.read().unwrap();
+                        (t.sorted_children(s.panel_view.node), s.selected)
+                    };
+                    if !kids.is_empty() {
+                        let idx = cur.and_then(|c| kids.iter().position(|k| *k == c));
+                        if enter {
+                            if let Some(c) = cur {
+                                let (kind, can, path) = {
+                                    let t = s.tree.read().unwrap();
+                                    (t.get(c).kind, s.can_enter(c), t.path(c))
+                                };
+                                if kind == Kind::Dir && can {
+                                    s.navigate(View::node(c));
+                                    self.sfx(Sfx::Blip);
+                                } else if kind == Kind::File && s.source().is_local() {
+                                    super::app::os_open(&path, false);
+                                }
+                            }
+                        } else {
+                            let next = match (idx, down) {
+                                (Some(i), true) => (i + 1).min(kids.len() - 1),
+                                (Some(i), false) => i.saturating_sub(1),
+                                (None, _) => 0,
+                            };
+                            s.selected = Some(kids[next]);
+                        }
+                    }
+                }
+            }
+        }
         let (esc, back) = ctx.input(|i| (i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Backspace)));
 
         if esc {
@@ -2242,6 +2333,10 @@ impl eframe::App for App {
             } else if self.screen == Screen::Settings {
 
                 self.close_settings();
+
+            } else if self.screen == Screen::Cleanup {
+
+                self.goto_home();
 
             } else if self.screen == Screen::Dupes {
 
@@ -2293,15 +2388,13 @@ impl eframe::App for App {
 
             || match self.screen {
 
-                Screen::Session(i) => self.sessions.get(i).is_some_and(|s| match self.settings.chart_style.as_str() {
-                    "treemap" => !s.treemap.settled,
-                    "icicle" => !s.icicle.settled,
-                    _ => !s.anim.settled,
-                }),
+                Screen::Session(i) => self.sessions.get(i).is_some_and(|s| !s.anim.settled),
 
                 Screen::Home => false,
 
                 Screen::Settings => false,
+
+                Screen::Cleanup => false,
 
                 Screen::Compare => false,
 

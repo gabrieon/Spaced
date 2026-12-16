@@ -18,6 +18,7 @@ mod agent;
 mod ai;
 mod advisor;
 mod cli;
+mod cleanup;
 mod compress;
 mod delete;
 mod disks;
@@ -36,6 +37,7 @@ mod tree;
 mod ui;
 mod update;
 mod watch;
+mod activity;
 
 use std::path::PathBuf;
 

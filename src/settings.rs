@@ -61,8 +61,6 @@ pub struct Settings {
     /// the upstream build.
     pub update_migrated: bool,
     pub rings: usize,
-    /// "sunburst" (default) or "treemap".
-    pub chart_style: String,
     pub watch_fs: bool,
     pub ssh_history: Vec<String>,
     pub backup_folder: Option<String>,
@@ -78,6 +76,10 @@ pub struct Settings {
     pub compressed_saved: u64,
     /// The `squirreldisk` command was set up (or tried) at first launch.
     pub cli_offered: bool,
+    /// Folders the user marked as "never delete".
+    pub protected: Vec<String>,
+    /// Warn on the home page when free space falls below this percent.
+    pub low_space_percent: u8,
 }
 
 impl Default for Settings {
@@ -92,7 +94,6 @@ impl Default for Settings {
             auto_install: false,
             update_migrated: false,
             rings: 6,
-            chart_style: "sunburst".into(),
             watch_fs: true,
             ssh_history: Vec::new(),
             backup_folder: None,
@@ -103,6 +104,8 @@ impl Default for Settings {
             folder_menu: false,
             compressed_saved: 0,
             cli_offered: false,
+            protected: Vec::new(),
+            low_space_percent: 10,
         }
     }
 }

@@ -83,6 +83,9 @@ impl App {
                     }
                 }
             }
+            if std::env::var_os("SQD_HOME_ADV").is_some() {
+                ctx.memory_mut(|m| m.data.insert_temp(egui::Id::new("home-advanced"), true));
+            }
             if std::env::var_os("SQD_FULLSCREEN").is_some() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
             }
@@ -92,6 +95,10 @@ impl App {
                 } else {
                     self.start_session(Target::Folder(PathBuf::from(p)));
                 }
+            }
+            if std::env::var("SQD_SCREEN").as_deref() == Ok("cleanup") {
+                self.cleanup.tab = std::env::var("SQD_CLEAN_TAB").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                self.open_cleanup(0);
             }
         }
         if !self.debug.collect_done {
@@ -194,7 +201,7 @@ impl App {
                 }
                 Ok("share") | Ok("export") => {
                     let pasted = std::env::var("SQD_IMPORT").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-                    self.open_modal(Modal::ExportImport { session: 0, pasted, scroll: 0.0, content_h: 0.0, include_personal: false })
+                    self.open_modal(Modal::ExportImport { session: 0, pasted, scroll: 0.0, content_h: 0.0, include_personal: false, export_text: String::new(), export_folders: 0, export_files: 0, preview: None, preview_for: (0,false,0) })
                 }
                 Ok("rclone") => {
                     self.open_modal(Modal::Rclone { path: String::new(), confirm_remove: None });
@@ -204,6 +211,10 @@ impl App {
                     }
                 }
                 Ok("dupes-delete") => self.open_modal(Modal::DupesConfirm { ack: false, permanent: true }),
+                Ok("empty-trash") => {
+                    let (c, b) = self.trash.unwrap_or((12, 3_400_000_000));
+                    self.open_modal(Modal::EmptyTrash { count: c, bytes: b });
+                }
                 Ok("dupes-menu") => {
                     if let Some(d) = self.dupes.as_mut() {
                         d.trash_menu = true;

@@ -89,10 +89,11 @@ impl App {
             Modal::Error { title: t, message } => self.error_modal(ctx, t, message),
             Modal::SshAuth { host, path, secret, retry } => self.ssh_auth_modal(ctx, host, path, secret, retry),
             Modal::Update { scroll, content_h } => self.update_modal(ctx, scroll, content_h),
-            Modal::ExportImport { session, pasted, scroll, content_h, include_personal } => self.export_import_modal(ctx, session, pasted, scroll, content_h, include_personal),
+            Modal::ExportImport { session, pasted, scroll, content_h, include_personal, export_text, export_folders, export_files, preview, preview_for } => self.export_import_modal(ctx, session, pasted, scroll, content_h, include_personal, export_text, export_folders, export_files, preview, preview_for),
             Modal::Advice { session, scroll, content_h } => self.advice_modal(ctx, session, scroll, content_h),
             Modal::DupesConfirm { ack, permanent } => self.dupes_confirm_modal(ctx, ack, permanent),
             Modal::DupesRemoving { finished_at } => self.dupes_removing_modal(ctx, finished_at),
+            Modal::EmptyTrash { count, bytes } => self.empty_trash_modal(ctx, count, bytes),
         };
         // a modal may have opened another one
         if self.modal.is_none() {
@@ -101,6 +102,35 @@ impl App {
         for (name, rect) in MARKS.with(|m| std::mem::take(&mut *m.borrow_mut())) {
             self.mark(name, rect);
         }
+    }
+
+    fn empty_trash_modal(&mut self, ctx: &egui::Context, count: usize, bytes: u64) -> Option<Modal> {
+        let theme = self.theme.clone();
+        let mut close = false;
+        let mut empty = false;
+        let sub = trf("{count} items take {size}", &[("count", &count), ("size", &fmt_size(bytes))]);
+        let bd = modal_frame(ctx, self.modal_opened, Vec2::new(470.0, 250.0), &theme, |ui, card| {
+            title(ui, card, tr("Empty Trash?"), Some(&sub), &theme);
+            wrapped(ui, card.left_top() + Vec2::new(28.0, 96.0), card.width() - 56.0, tr("Emptying the Trash removes these files for good. You cannot undo it."), font(13.0), theme.text_dim);
+            let cancel = Rect::from_min_size(Pos2::new(card.left() + 28.0, card.bottom() - 58.0), Vec2::new(150.0, 36.0));
+            let ok = Rect::from_min_size(Pos2::new(card.right() - 178.0, card.bottom() - 58.0), Vec2::new(150.0, 36.0));
+            if widgets::button(ui, cancel, Id::new("et-cancel"), tr("Cancel"), None, BtnStyle::Subtle, &theme).clicked() {
+                close = true;
+            }
+            if widgets::button(ui, ok, Id::new("et-ok"), tr("Empty Trash"), Some(Icon::Trash), BtnStyle::Danger, &theme).clicked() {
+                empty = true;
+            }
+        });
+        if close || bd {
+            return None;
+        }
+        if empty {
+            let _ = crate::cleanup::empty_trash();
+            self.trash = Some((0, 0));
+            self.trash_at = Instant::now() - std::time::Duration::from_secs(600);
+            return None;
+        }
+        Some(Modal::EmptyTrash { count, bytes })
     }
 
     fn shortcuts_modal(&mut self, ctx: &egui::Context) -> Option<Modal> {
@@ -428,14 +458,22 @@ impl App {
     /// Personal files (Movies, Pictures...) are skipped on import unless the
     /// user turns on "Include personal files" — an AI must not queue them.
     #[allow(clippy::too_many_arguments)]
-    fn export_import_modal(&mut self, ctx: &egui::Context, session: usize, mut pasted: String, scroll: f32, content_h: f32, mut include_personal: bool) -> Option<Modal> {
+    fn export_import_modal(&mut self, ctx: &egui::Context, session: usize, mut pasted: String, scroll: f32, content_h: f32, mut include_personal: bool, mut export_text: String, mut export_folders: usize, mut export_files: usize, mut preview: Option<crate::ai::ImportPreview>, mut preview_for: (u64, bool, u64)) -> Option<Modal> {
         let theme = self.theme.clone();
         let (mut close, mut do_export, mut do_import_file, mut apply, mut clear) = (false, false, false, false, false);
         let Some(s) = self.sessions.get(session) else { return None };
-        let (text, n_folders, n_files) = {
-            let t = s.tree.read().unwrap();
-            crate::ai::export_markdown(&t, s.free_space)
-        };
+        if export_text.is_empty() {
+            if let Some(ses) = self.sessions.get(session) {
+                let t = ses.tree.read().unwrap();
+                let (txt, nf, nfi) = crate::ai::export_markdown(&t, ses.free_space);
+                export_text = txt;
+                export_folders = nf;
+                export_files = nfi;
+            }
+        }
+        let text = export_text.clone();
+        let n_folders = export_folders;
+        let n_files = export_files;
         let export_name = format!("squirreldisk-scan-{}.md", chrono_stamp());
         let bd = modal_frame(ctx, self.modal_opened, Vec2::new(720.0, 720.0), &theme, |ui, card| {
             title(
@@ -515,8 +553,19 @@ impl App {
             let pr = if pasted.trim().is_empty() {
                 None
             } else {
-                let t = s.tree.read().unwrap();
-                Some(crate::ai::preview(&t, &pasted, &crate::safety::Rules::current(), include_personal))
+                let ver = s.tree.read().unwrap().version;
+                let h = {
+                    use std::hash::{Hash, Hasher};
+                    let mut hh = std::collections::hash_map::DefaultHasher::new();
+                    pasted.hash(&mut hh);
+                    hh.finish()
+                };
+                if preview_for != (h, include_personal, ver) || preview.is_none() {
+                    let t = s.tree.read().unwrap();
+                    preview = Some(crate::ai::preview(&t, &pasted, &crate::safety::Rules::current(), include_personal));
+                    preview_for = (h, include_personal, ver);
+                }
+                preview.clone()
             };
             if let Some(pr) = &pr {
                 let summary = trf(
@@ -557,7 +606,7 @@ impl App {
         let _ = (scroll, content_h);
         if clear {
             pasted.clear();
-            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal });
+            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal, export_text: export_text.clone(), export_folders, export_files, preview: preview.clone(), preview_for });
         }
         if do_export {
             match super::pick_save_file(&tr("Export scan to file"), &export_name) {
@@ -570,7 +619,7 @@ impl App {
                 },
                 None => {}
             }
-            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal });
+            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal, export_text: export_text.clone(), export_folders, export_files, preview: preview.clone(), preview_for });
         }
         if do_import_file {
             if let Some(path) = super::pick_import_file(&tr("Open the AI answer")) {
@@ -579,7 +628,7 @@ impl App {
                     Err(e) => self.toasts.push(trf("Could not open the file: {error}", &[("error", &e)]), self.theme.danger),
                 }
             }
-            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal });
+            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal, export_text: export_text.clone(), export_folders, export_files, preview: preview.clone(), preview_for });
         }
         if apply {
             let paths = crate::ai::parse_paths(&pasted);
@@ -635,12 +684,12 @@ impl App {
             if got > 0 {
                 return None;
             }
-            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal });
+            return Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal, export_text: export_text.clone(), export_folders, export_files, preview: preview.clone(), preview_for });
         }
         if close || bd {
             return None;
         }
-        Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal })
+        Some(Modal::ExportImport { session, pasted, scroll, content_h, include_personal, export_text: export_text.clone(), export_folders, export_files, preview: preview.clone(), preview_for })
     }
 
     fn ssh_modal(&mut self, ctx: &egui::Context, mut host: String, mut path: String) -> Option<Modal> {

@@ -5,6 +5,8 @@
 
 mod agent;
 mod cli;
+#[cfg(feature = "gui")]
+mod cleanup;
 mod compress;
 mod delete;
 mod history;
@@ -37,6 +39,7 @@ mod ui;
 mod update;
 #[cfg(feature = "gui")]
 mod watch;
+mod activity;
 
 /// GitHub repository used for releases, self-update and agent downloads.
 pub const GITHUB_REPO: &str = "gabrieon/Spaced";

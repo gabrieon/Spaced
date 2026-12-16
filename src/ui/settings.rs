@@ -52,8 +52,8 @@ impl App {
         let mut content_h = self.settings_content_h;
 
         self.window_drag_area(ui, Rect::from_min_size(screen.min, Vec2::new(screen.width(), 90.0 + super::home::TITLEBAR_INSET)));
-        let w = (screen.width() - 48.0).min(820.0);
-        let x0 = screen.center().x - w / 2.0;
+        let w = screen.width();
+        let x0 = screen.left();
         let top = screen.top() + super::home::TITLEBAR_INSET + 18.0;
 
         // --- header: back button, title and subtitle
@@ -67,7 +67,7 @@ impl App {
             p.text(Pos2::new(x0 + 45.0, top + 34.0), Align2::LEFT_TOP, tr("Appearance, sounds and behaviour."), font(12.5), theme.text_dim);
         }
 
-        let card = Rect::from_min_max(Pos2::new(x0, top + 66.0), Pos2::new(x0 + w, screen.bottom() - 18.0));
+        let card = Rect::from_min_max(Pos2::new(x0, top + 66.0), Pos2::new(x0 + w, screen.bottom()));
         {
             let p = ui.painter();
             widgets::shadow(p, card, 18.0, 0.5, &theme);
@@ -125,24 +125,6 @@ impl App {
             }
             y += 50.0;
 
-            // chart style: sunburst, treemap or icicle
-            {
-                let p = ui.painter();
-                p.text(Pos2::new(cx, y + 12.0), Align2::LEFT_CENTER, tr("Chart style"), bold(13.5), theme.text);
-                p.text(Pos2::new(cx, y + 30.0), Align2::LEFT_CENTER, tr("Rings, nested boxes or layered rows"), font(11.5), theme.text_dim);
-            }
-            let styles = [("sunburst", tr("Sunburst")), ("treemap", tr("Treemap")), ("icicle", tr("Icicle"))];
-            let bw = 100.0;
-            let bgap = 6.0;
-            let total = styles.len() as f32 * bw + (styles.len() as f32 - 1.0) * bgap;
-            for (k, (value, label)) in styles.into_iter().enumerate() {
-                let r = Rect::from_min_size(Pos2::new(cx + cw - total + k as f32 * (bw + bgap), y + 6.0), Vec2::new(bw, 32.0));
-                let style = if s.chart_style == value { BtnStyle::Primary } else { BtnStyle::Subtle };
-                if widgets::button(ui, r, Id::new(("chart-style", k)), label, None, style, &theme).clicked() {
-                    s.chart_style = value.to_string();
-                }
-            }
-            y += 50.0;
 
             let rows: [(&str, &str, u8); 5] = [
                 (tr("Sound effects"), tr("Plops, crunches and a little fanfare"), 0),
@@ -230,6 +212,61 @@ impl App {
                 let rb = Rect::from_min_size(Pos2::new(cx + cw - 158.0, y + 6.0), Vec2::new(158.0, 32.0));
                 if widgets::button_ex(ui, rb, Id::new("reset-total"), tr("Reset total"), None, BtnStyle::Subtle, &theme, s.compressed_saved > 0).clicked() {
                     reset_total = true;
+                }
+            }
+            y += 50.0;
+
+            // low space warning threshold
+            {
+                let p = ui.painter();
+                p.text(Pos2::new(cx, y + 12.0), Align2::LEFT_CENTER, tr("Low space warning"), bold(13.5), theme.text);
+                let sub = trf("Show a warning on Home when free space is below {percent}%", &[("percent", &s.low_space_percent)]);
+                let sub = widgets::truncate(p, &sub, &font(11.5), cw - 170.0);
+                p.text(Pos2::new(cx, y + 30.0), Align2::LEFT_CENTER, sub, font(11.5), theme.text_dim);
+                let before = s.low_space_percent as usize;
+                let mut v = before;
+                let sr = Rect::from_min_size(Pos2::new(cx + cw - 120.0, y + 8.0), Vec2::new(120.0, 28.0));
+                widgets::stepper(ui, sr, Id::new("low-pct"), &mut v, 5, 30, &theme);
+                if v != before {
+                    s.low_space_percent = v as u8;
+                }
+            }
+            y += 50.0;
+
+            // protected folders
+            {
+                let p = ui.painter();
+                p.text(Pos2::new(cx, y + 12.0), Align2::LEFT_CENTER, tr("Protected folders"), bold(13.5), theme.text);
+                p.text(Pos2::new(cx, y + 30.0), Align2::LEFT_CENTER, tr("Never delete these folders or anything inside them"), font(11.5), theme.text_dim);
+            }
+            y += 46.0;
+            let prot = s.protected.clone();
+            for (k, path) in prot.iter().enumerate() {
+                let r = Rect::from_min_size(Pos2::new(cx, y), Vec2::new(cw, 34.0));
+                let p = ui.painter().clone();
+                p.text(Pos2::new(r.left(), r.center().y), Align2::LEFT_CENTER, widgets::truncate(&p, path, &font(12.0), cw - 110.0), font(12.0), theme.text);
+                let b = Rect::from_min_size(Pos2::new(r.right() - 96.0, r.center().y - 14.0), Vec2::new(96.0, 28.0));
+                if widgets::button(ui, b, Id::new(("prot-del", k)), tr("Remove"), None, BtnStyle::Subtle, &theme).clicked() {
+                    s.protected.remove(k);
+                }
+                y += 38.0;
+            }
+            {
+                let mut input = ui.ctx().memory(|m| m.data.get_temp::<String>(Id::new("prot-add")).unwrap_or_default());
+                let field = Rect::from_min_size(Pos2::new(cx, y), Vec2::new(cw - 130.0, 32.0));
+                let resp = ui.put(field, egui::TextEdit::singleline(&mut input).hint_text(tr("Folder path")));
+                if resp.changed() {
+                    ui.ctx().memory_mut(|m| m.data.insert_temp(Id::new("prot-add"), input.clone()));
+                }
+                let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let b = Rect::from_min_size(Pos2::new(cx + cw - 120.0, y), Vec2::new(120.0, 32.0));
+                let add = widgets::button(ui, b, Id::new("prot-add-btn"), tr("Add"), Some(Icon::Plus), BtnStyle::Subtle, &theme).clicked();
+                let t = input.trim().to_string();
+                if (add || enter) && !t.is_empty() {
+                    if !s.protected.contains(&t) {
+                        s.protected.push(t);
+                    }
+                    ui.ctx().memory_mut(|m| m.data.insert_temp(Id::new("prot-add"), String::new()));
                 }
             }
             y += 50.0;
@@ -382,6 +419,7 @@ impl App {
             crate::compress::clear_counted_file();
         }
         let changed = serde_json::to_string(&s).ok() != serde_json::to_string(&self.settings).ok();
+        crate::safety::set_protected(s.protected.clone());
         self.settings = s;
         if changed {
             self.settings.save();

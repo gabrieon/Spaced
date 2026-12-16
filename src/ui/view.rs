@@ -93,11 +93,7 @@ impl App {
             (chart, panel, collector)
         };
 
-        match self.settings.chart_style.as_str() {
-            "treemap" => self.treemap_ui(ui, chart, panel, si),
-            "icicle" => self.icicle_ui(ui, chart, panel, si),
-            _ => self.chart_ui(ui, chart, panel, si),
-        }
+        self.chart_ui(ui, chart, panel, si);
         self.panel_ui(ui, panel, si);
         self.collector_ui(ui, collector, si);
 
@@ -125,7 +121,8 @@ impl App {
         let nav = 24.0;
         let can_fwd = !self.sessions[si].fwd.is_empty();
         if widgets::icon_button(ui, Rect::from_center_size(Pos2::new(x + nav / 2.0, cy), Vec2::splat(nav)), Id::new("nav-back"), Icon::Back, &theme, true).clicked() {
-            if !self.sessions[si].go_back() {
+            let went_back = self.sessions.get_mut(si).map(|s| s.go_back()).unwrap_or(false);
+            if !went_back {
                 self.goto_home();
             }
             self.sfx(Sfx::BlipDown);
@@ -162,14 +159,18 @@ impl App {
         let ex_w = ui.painter().layout_no_wrap(ex_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let adv_label = tr("Advice");
         let adv_w = ui.painter().layout_no_wrap(adv_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
-        let chg_label = tr("What changed");
+        let chg_label = tr("History");
         let chg_w = ui.painter().layout_no_wrap(chg_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let ex_left = set_rect.left() - 38.0 - ex_w;
         let adv_left = ex_left - 8.0 - adv_w;
-        let chg_left = adv_left - 8.0 - chg_w;
+        let cl_label = tr("Clean up");
+        let cl_w = ui.painter().layout_no_wrap(cl_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
+        let cl_left = adv_left - 8.0 - cl_w;
+        let chg_left = cl_left - 8.0 - chg_w;
+        let show_cleanup = cl_left - x >= 140.0;
         let show_advice = adv_left - x >= 140.0;
         let show_change = chg_left - x >= 140.0;
-        let right_limit = if show_change { chg_left - 10.0 } else if show_advice { adv_left - 10.0 } else { ex_left - 8.0 };
+        let right_limit = if show_change { chg_left - 10.0 } else if show_cleanup { cl_left - 10.0 } else if show_advice { adv_left - 10.0 } else { ex_left - 8.0 };
         let mut shown = crumbs.clone();
         let widths = |v: &Vec<(String, Option<View>)>, p: &egui::Painter| -> f32 {
             v.iter().map(|(n, _)| p.layout_no_wrap(n.clone(), bold(13.0), Color32::WHITE).size().x.min(200.0) + 30.0).sum()
@@ -244,16 +245,23 @@ impl App {
                 self.open_compare(place);
             }
         }
+        if show_cleanup {
+            let clr = Rect::from_min_size(Pos2::new(cl_left, cy - 14.0), Vec2::new(cl_w, 28.0));
+            self.mark("cleanup", clr);
+            if widgets::button_ex(ui, clr, Id::new("cleanup"), cl_label, Some(Icon::Bolt), BtnStyle::Ghost, &theme, true).clicked() {
+                self.open_cleanup(si);
+            }
+        }
         if show_advice {
             let adv = Rect::from_min_size(Pos2::new(adv_left, cy - 14.0), Vec2::new(adv_w, 28.0));
             self.mark("advice", adv);
-            if widgets::button_ex(ui, adv, Id::new("advice"), adv_label, Some(Icon::Shield), BtnStyle::Ghost, &theme, true).clicked() {
+            if self.modal.is_none() && widgets::button_ex(ui, adv, Id::new("advice"), adv_label, Some(Icon::Shield), BtnStyle::Ghost, &theme, true).clicked() {
                 self.open_modal(Modal::Advice { session: si, scroll: 0.0, content_h: 0.0 });
             }
         }
         self.mark("export-ai", ar);
-        if widgets::button_ex(ui, ar, Id::new("export-ai"), ex_label, Some(Icon::Sparkle), BtnStyle::Primary, &theme, true).clicked() {
-            self.open_modal(Modal::ExportImport { session: si, pasted: String::new(), scroll: 0.0, content_h: 0.0, include_personal: false });
+        if self.modal.is_none() && widgets::button_ex(ui, ar, Id::new("export-ai"), ex_label, Some(Icon::Sparkle), BtnStyle::Primary, &theme, true).clicked() {
+            self.open_modal(Modal::ExportImport { session: si, pasted: String::new(), scroll: 0.0, content_h: 0.0, include_personal: false, export_text: String::new(), export_folders: 0, export_files: 0, preview: None, preview_for: (0,false,0) });
         }
     }
 
@@ -636,7 +644,6 @@ impl App {
             p.rect_filled(panel, cr(12.0), with_alpha(theme.surface, if theme.dark { 0.72 } else { 0.9 }));
             p.rect_stroke(panel, cr(12.0), Stroke::new(1.0, with_alpha(theme.stroke, 0.6)), egui::StrokeKind::Inside);
         }
-        let chart_mode = self.settings.chart_style.clone();
         // biggest files under the panel view: worked out again when the tree changes
         {
             let s = &mut self.sessions[si];
@@ -656,6 +663,59 @@ impl App {
         let dupes_extra: usize = self.dupes.as_ref().map(|d| d.groups.iter().map(|g| g.copies.len().saturating_sub(1)).sum()).unwrap_or(0);
         let saved_bytes = self.settings.compressed_saved;
         let mut open_dupes = false;
+        // growth trend: sizes of this folder in the saved scans
+        {
+            let s = &mut self.sessions[si];
+            let pv = s.panel_view;
+            let (ver, rel) = {
+                let t = s.tree.read().unwrap();
+                let path = t.path(pv.node);
+                let rel = path.strip_prefix(&t.root_path).unwrap_or(&path).trim_start_matches(['/', '\\']).to_string();
+                (t.version, rel)
+            };
+            let sig = (ver, pv.node);
+            if s.trend_sig != sig && !s.is_scanning() {
+                s.trend_sig = sig;
+                let place = match &s.target {
+                    Target::Volume(v) => v.mount.clone(),
+                    Target::Folder(p) => p.to_string_lossy().into_owned(),
+                    Target::Ssh { host, path } => format!("{host}:{path}"),
+                    Target::Rclone(r) => r.clone(),
+                };
+                s.trend = crate::history::list_place(&place).iter().filter_map(|sn| sn.folders.get(&rel).copied()).collect();
+                if s.trend.len() > 12 {
+                    let n = s.trend.len() - 12;
+                    s.trend.drain(0..n);
+                }
+            }
+        }
+        // search and size filter for the list below
+        let mut search = self.sessions[si].search.clone();
+        let min_size = self.sessions[si].min_size;
+        let fl = panel.left() + 18.0;
+        let fy = panel.top() + 16.0 + 70.0;
+        let fw = panel.width() - 36.0;
+        let fr = Rect::from_min_size(Pos2::new(fl, fy), Vec2::new((fw - 92.0).max(60.0), 26.0));
+        if ui.put(fr, egui::TextEdit::singleline(&mut search).hint_text(tr("Search this list"))).changed() {
+            self.sessions[si].search = search.clone();
+        }
+        let sz_label = match min_size {
+            0 => tr("Any size").to_string(),
+            1 => "> 100 MB".to_string(),
+            2 => "> 1 GB".to_string(),
+            _ => "> 10 GB".to_string(),
+        };
+        let sr = Rect::from_min_size(Pos2::new(fl + fw - 86.0, fy), Vec2::new(86.0, 26.0));
+        if widgets::button(ui, sr, Id::new(("list-size", si)), &sz_label, None, BtnStyle::Subtle, &theme).clicked() {
+            self.sessions[si].min_size = (min_size + 1) % 4;
+        }
+        let min_bytes: u64 = match self.sessions[si].min_size {
+            1 => 100 * 1024 * 1024,
+            2 => 1024 * 1024 * 1024,
+            3 => 10 * 1024 * 1024 * 1024,
+            _ => 0,
+        };
+        let query = self.sessions[si].search.trim().to_lowercase();
         let s = &self.sessions[si];
         let pv = s.panel_view;
         let selected = s.selected;
@@ -667,6 +727,12 @@ impl App {
         let mut kids = t.sorted_children(pv.node);
         if s.list_sort == 1 {
             kids.sort_by_cached_key(|c| t.get(*c).name.to_lowercase());
+        }
+        if !query.is_empty() {
+            kids.retain(|c| t.get(*c).name.to_lowercase().contains(&query));
+        }
+        if min_bytes > 0 {
+            kids.retain(|c| t.get(*c).size >= min_bytes);
         }
         if pv.skip > 0 {
             kids = kids.split_off(pv.skip.min(kids.len()));
@@ -711,12 +777,12 @@ impl App {
             let text = tr("Space in use on the disk that is not in files the scan could read. It cannot be opened or deleted from here.");
             let g = p.layout(text.to_string(), font(12.0), theme.text_dim, inner.width());
             note_h = g.size().y + 10.0;
-            p.galley(inner.left_top() + Vec2::new(0.0, 70.0), g, theme.text_dim);
+            p.galley(inner.left_top() + Vec2::new(0.0, 102.0), g, theme.text_dim);
         }
 
         // rows
         let row_h = 30.0;
-        let top = inner.top() + 72.0 + note_h;
+        let top = inner.top() + 104.0 + note_h;
         let footer_h = if pv.node == t.root && matches!(s.target, Target::Volume(_)) { 64.0 } else { 26.0 };
         let avail = inner.bottom() - footer_h - top;
         let max_rows = ((avail / row_h).floor() as usize).max(1);
@@ -737,11 +803,7 @@ impl App {
             .enumerate()
             .map(|(k, &c)| {
                 let n = t.get(c);
-                let laid_out = match chart_mode.as_str() {
-                    "treemap" => s.treemap.color_of(c as u64),
-                    "icicle" => s.icicle.color_of(c as u64),
-                    _ => s.anim.anims.get(&(c as u64)).map(|a| a.color),
-                };
+                let laid_out = s.anim.anims.get(&(c as u64)).map(|a| a.color);
                 let color = laid_out.unwrap_or(match n.kind {
                     Kind::Dir | Kind::File => theme.sibling_color(k, 1, n.kind == Kind::File),
                     _ => theme.neutral,
@@ -766,6 +828,8 @@ impl App {
         };
         let hovered_path = selected.or(list_hover_before).filter(|n| t.is_alive(*n) && t.get(*n).kind != Kind::Hidden).map(|n| t.path(n));
         let is_root_volume = pv.node == t.root && pv.skip == 0;
+        let trend = s.trend.clone();
+        let errors = s.progress.errors.load(Ordering::Relaxed);
         drop(t);
 
         let mut new_hover = None;
@@ -862,6 +926,12 @@ impl App {
         let facts_bottom = inner.bottom() - footer_h - 6.0;
         let saved_line = (saved_bytes > 0).then(|| trf("Space saved by compression: {size}", &[("size", &fmt_size(saved_bytes))]));
         let mut need = 18.0 + 30.0;
+        if trend.len() >= 2 {
+            need += 46.0;
+        }
+        if errors > 0 {
+            need += 20.0;
+        }
         if !largest.is_empty() {
             need += 20.0 + largest.len() as f32 * 20.0 + 6.0;
         }
@@ -903,6 +973,30 @@ impl App {
                 if y - 4.0 + g.size().y <= facts_bottom {
                     p.galley(Pos2::new(inner.left(), y - 4.0), g, theme.ok);
                 }
+            }
+            if errors > 0 {
+                let line = trf("{count} items could not be read", &[("count", &errors)]);
+                p.text(Pos2::new(inner.left(), y), Align2::LEFT_CENTER, widgets::truncate(&p, &line, &font(12.0), inner.width()), font(12.0), theme.warn);
+                y += 20.0;
+            }
+            if trend.len() >= 2 {
+                p.text(Pos2::new(inner.left(), y), Align2::LEFT_CENTER, tr("Growth"), bold(11.5), theme.text_dim);
+                let max = *trend.iter().max().unwrap_or(&1) as f32;
+                let min = *trend.iter().min().unwrap_or(&0) as f32;
+                let span = (max - min).max(1.0);
+                let w = inner.width();
+                let h = 26.0;
+                let pts: Vec<Pos2> = trend
+                    .iter()
+                    .enumerate()
+                    .map(|(k, v)| {
+                        let x = inner.left() + w * k as f32 / (trend.len() - 1) as f32;
+                        let yy = y + 18.0 + h - ((*v as f32 - min) / span) * h;
+                        Pos2::new(x, yy)
+                    })
+                    .collect();
+                p.add(egui::Shape::line(pts, Stroke::new(1.6, theme.accent)));
+                y += 46.0;
             }
         }
 

@@ -74,9 +74,32 @@ impl App {
             self.goto_home();
         }
         let p = ui.painter();
-        p.text(Pos2::new(x0 + 44.0, y + 4.0), Align2::LEFT_TOP, tr("What changed"), widgets::brand(24.0), theme.text);
-        p.text(Pos2::new(x0 + 45.0, y + 36.0), Align2::LEFT_TOP, tr("This scan compared with the one before it"), font(13.0), theme.text_dim);
+        p.text(Pos2::new(x0 + 44.0, y + 4.0), Align2::LEFT_TOP, tr("History"), widgets::brand(24.0), theme.text);
+        p.text(Pos2::new(x0 + 45.0, y + 36.0), Align2::LEFT_TOP, tr("Changes on your scans, and files that changed on your computer."), font(13.0), theme.text_dim);
         y += 78.0;
+
+        // --- activity on this computer
+        let acts = crate::activity::list(30);
+        if !acts.is_empty() {
+            section_label(ui, Pos2::new(x0, y), tr("ACTIVITY ON THIS COMPUTER"), &theme);
+            y += 22.0;
+            for e in &acts {
+                let row = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 44.0));
+                let label = match e.kind.as_str() {
+                    "download" => tr("Downloaded"),
+                    "delete" => tr("Deleted"),
+                    "compress" => tr("Compressed"),
+                    "create" => tr("Added"),
+                    _ => tr("Edited"),
+                };
+                let pnt = ui.painter();
+                pnt.text(Pos2::new(x0, y + 12.0), Align2::LEFT_CENTER, widgets::truncate(pnt, &e.path, &bold(13.0), w - 230.0), bold(13.0), theme.text);
+                let sub = format!("{} · {} · {}", fmt_when(e.at), label, fmt_size(e.size));
+                pnt.text(Pos2::new(x0, y + 32.0), Align2::LEFT_CENTER, widgets::truncate(pnt, &sub, &font(11.5), w - 230.0), font(11.5), theme.text_dim);
+                y += 48.0;
+            }
+            y += 8.0;
+        }
 
         let place = self.compare.place.clone().unwrap_or_default();
         let snaps = std::mem::take(&mut self.compare.snaps);

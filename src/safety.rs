@@ -69,6 +69,20 @@ fn contains(path: &str, base: &str) -> bool {
     is_under(base, path)
 }
 
+/// Folders the user marked as "never delete" in Settings. Shared by every
+/// `Rules` value, so a new rule applies at once.
+static PROTECTED: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
+
+pub fn set_protected(paths: Vec<String>) {
+    if let Ok(mut p) = PROTECTED.write() {
+        *p = paths;
+    }
+}
+
+fn protected() -> Vec<String> {
+    PROTECTED.read().map(|p| p.clone()).unwrap_or_default()
+}
+
 pub struct Rules {
     /// Deleting these, anything inside them, or any ancestor is forbidden.
     forbidden_trees: Vec<String>,
@@ -172,6 +186,15 @@ impl Rules {
         let p = norm(path, self.os);
         if p.is_empty() {
             return Verdict::Forbidden("empty path".into());
+        }
+        for q in protected() {
+            let q = norm(&q, self.os);
+            if q.is_empty() {
+                continue;
+            }
+            if is_under(&p, &q) || contains(&p, &q) {
+                return Verdict::Forbidden(format!("you marked {q} as protected"));
+            }
         }
         // Volume roots: "/", "C:/", "/Volumes/X", "/mnt/x", "/media/u/x".
         let depth = p.trim_matches('/').split('/').filter(|s| !s.is_empty()).count();

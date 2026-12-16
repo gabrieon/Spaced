@@ -17,8 +17,7 @@ pub mod dupes;
 pub mod macos;
 pub mod ads;
 pub mod director;
-pub mod treemap;
-pub mod icicle;
+pub mod cleanup;
 pub mod settings;
 pub mod titlebar;
 

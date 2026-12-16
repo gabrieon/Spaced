@@ -32,21 +32,16 @@ impl Frame {
     pub const IDLE: Frame = Frame { ring: Ring::Full, wobble: 0.0, hop: 0.0 };
 }
 
-const BG: [u8; 3] = [0x2a, 0x1c, 0x3c];
-const DIM: [u8; 3] = [0x4a, 0x3a, 0x60];
-const WHEEL: [[u8; 3]; 12] = [
-    [0x39, 0x6b, 0xff],
-    [0x8b, 0x4d, 0xff],
-    [0xd9, 0x46, 0xef],
-    [0xff, 0x4f, 0x9a],
-    [0xff, 0x70, 0x5a],
-    [0xff, 0xb3, 0x47],
-    [0xff, 0xe4, 0x5c],
-    [0xb8, 0xf0, 0x4a],
-    [0x4c, 0xe0, 0x6a],
-    [0x2f, 0xd8, 0xc0],
-    [0x3a, 0xc8, 0xff],
-    [0x5a, 0x7b, 0xff],
+const BG: [u8; 3] = [0xf4, 0xf6, 0xfb];
+const DIM: [u8; 3] = [0xdc, 0xe2, 0xee];
+const WHEEL: [[u8; 3]; 7] = [
+    [0x25, 0x63, 0xeb],
+    [0x3b, 0x82, 0xf6],
+    [0x60, 0xa5, 0xfa],
+    [0x38, 0xb6, 0xff],
+    [0x06, 0xb6, 0xd4],
+    [0x0e, 0xa5, 0xe9],
+    [0x1d, 0x4e, 0xd8],
 ];
 const NUT: [u8; 3] = [0xe8, 0xa0, 0x4c];
 const NUT_SHADE: [u8; 3] = [0xc7, 0x7a, 0x2c];
@@ -102,13 +97,13 @@ fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
 }
 
 fn draw_ring(pm: &mut Pixmap, ring: Ring, t: Transform) {
-    const N: usize = 12;
-    const GAP: f32 = 0.07;
+    const N: usize = 7;
+    const GAP: f32 = 0.09;
     let tau = std::f32::consts::TAU;
     for i in 0..N {
         let a0 = i as f32 / N as f32 * tau + GAP / 2.0;
         let a1 = (i + 1) as f32 / N as f32 * tau - GAP / 2.0;
-        if let Some(p) = sector(31.0, 41.0, a0, a1) {
+        if let Some(p) = sector(28.0, 43.0, a0, a1) {
             pm.fill_path(&p, &paint(DIM, 255), FillRule::Winding, t, None);
         }
         let (fill, alpha) = match ring {
@@ -123,7 +118,7 @@ fn draw_ring(pm: &mut Pixmap, ring: Ring, t: Transform) {
             }
         };
         if fill > 0.0 && alpha > 0 {
-            if let Some(p) = sector(31.0, 41.0, a0, a0 + (a1 - a0) * fill) {
+            if let Some(p) = sector(28.0, 43.0, a0, a0 + (a1 - a0) * fill) {
                 pm.fill_path(&p, &paint(WHEEL[i], alpha), FillRule::Winding, t, None);
             }
         }
@@ -131,7 +126,7 @@ fn draw_ring(pm: &mut Pixmap, ring: Ring, t: Transform) {
 }
 
 fn draw_acorn(pm: &mut Pixmap, t: Transform) {
-    let (w, h, top, cw, ch, stem) = (15.0f32, 24.0f32, 50.0f32, 19.0f32, 16.0f32, 6.0f32);
+    let (w, h, top, cw, ch, stem) = (18.0f32, 28.0f32, 44.0f32, 22.0f32, 18.0f32, 7.0f32);
     let bot = top + h;
     let fill = |pm: &mut Pixmap, p: Option<Path>, c: [u8; 3], a: u8| {
         if let Some(p) = p {
@@ -214,7 +209,7 @@ pub fn render(size: u32, frame: Frame, inset: bool) -> Pixmap {
     draw_ring(&mut pm, frame.ring, base);
     let acorn = base
         .pre_concat(Transform::from_translate(0.0, frame.hop))
-        .pre_concat(Transform::from_rotate_at(-16.0 + frame.wobble, 50.0, 58.0));
+        .pre_concat(Transform::from_rotate_at(-12.0 + frame.wobble, 50.0, 58.0));
     draw_acorn(&mut pm, acorn);
     pm
 }

@@ -163,7 +163,7 @@ pub fn resolve(tree: &Tree, path: &str) -> Option<u32> {
 }
 
 /// What an imported answer would do, checked against the scan.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct ImportPreview {
     pub ready: Vec<u32>,
     pub bytes: u64,
