@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "ফাইল খোলা যায়নি: {error}",
   "Largest files": "সবচেয়ে বড় ফাইল",
   "Sort: Size": "সাজান: আকার",
-  "Sort: A–Z": "সাজান: A–Z"
+  "Sort: A–Z": "সাজান: A–Z",
+  "Icicle": "আইসিকল",
+  "Rings, nested boxes or layered rows": "রিং, নেস্টেড বক্স বা স্তরযুক্ত সারি",
+  "Nothing large enough to comment on.": "মন্তব্য করার মতো যথেষ্ট বড় কিছু নেই।",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "পূর্বরূপ: {ready}টি পথ প্রস্তুত ({size}), {personal}টি ব্যক্তিগত, {protected}টি সুরক্ষিত, {missing}টি পাওয়া যায়নি"
 }

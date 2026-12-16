@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "Не удалось открыть файл: {error}",
   "Largest files": "Самые большие файлы",
   "Sort: Size": "Сортировка: Размер",
-  "Sort: A–Z": "Сортировка: А–Я"
+  "Sort: A–Z": "Сортировка: А–Я",
+  "Icicle": "Сосулька",
+  "Rings, nested boxes or layered rows": "Кольца, вложенные блоки или слоистые ряды",
+  "Nothing large enough to comment on.": "Ничего достаточно большого, чтобы это прокомментировать.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "Предпросмотр: готово путей: {ready} ({size}), личных: {personal}, защищённых: {protected}, не найдено: {missing}"
 }

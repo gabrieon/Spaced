@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "无法打开文件：{error}",
   "Largest files": "最大的文件",
   "Sort: Size": "排序：大小",
-  "Sort: A–Z": "排序：A–Z"
+  "Sort: A–Z": "排序：A–Z",
+  "Icicle": "冰柱图",
+  "Rings, nested boxes or layered rows": "圆环、嵌套方块或分层行",
+  "Nothing large enough to comment on.": "没有足够大的项目可以说明。",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "预览：{ready} 个路径就绪（{size}），{personal} 个个人文件，{protected} 个受保护，{missing} 个未找到"
 }

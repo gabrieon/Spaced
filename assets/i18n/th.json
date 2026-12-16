@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "เปิดไฟล์ไม่ได้: {error}",
   "Largest files": "ไฟล์ที่ใหญ่ที่สุด",
   "Sort: Size": "เรียง: ขนาด",
-  "Sort: A–Z": "เรียง: A–Z"
+  "Sort: A–Z": "เรียง: A–Z",
+  "Icicle": "ไอซิเคิล",
+  "Rings, nested boxes or layered rows": "วงแหวน กล่องซ้อนกัน หรือแถวเป็นชั้น",
+  "Nothing large enough to comment on.": "ไม่มีอะไรใหญ่พอที่จะแสดงความคิดเห็น",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "ตัวอย่าง: พร้อมแล้ว {ready} พาธ ({size}), ส่วนตัว {personal}, ป้องกัน {protected}, ไม่พบ {missing}"
 }

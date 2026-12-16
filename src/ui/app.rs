@@ -106,6 +106,8 @@ pub struct Session {
 
     pub treemap: super::treemap::TreemapState,
 
+    pub icicle: super::treemap::TreemapState,
+
     pub layout_sig: (u64, View, usize, i32, String),
 
     pub last_layout: Instant,
@@ -222,6 +224,8 @@ impl Session {
             anim: Animator::default(),
 
             treemap: Default::default(),
+
+            icicle: Default::default(),
 
             layout_sig: (0, root, 0, 0, String::new()),
 
@@ -446,6 +450,8 @@ pub enum Screen {
 
     Compare,
 
+    Settings,
+
 }
 
 pub struct DeleteItem {
@@ -506,7 +512,6 @@ pub fn refresh_rclone(state: &Arc<Mutex<RcloneState>>, ctx: &egui::Context) {
 
 pub enum Modal {
 
-    Settings,
     /// The keyboard shortcuts sheet.
     Shortcuts,
 
@@ -542,10 +547,6 @@ pub enum Modal {
     /// Built-in advice about the open scan: offline, no key.
 
     Advice { session: usize, scroll: f32, content_h: f32 },
-
-    /// Ask an AI about the open scan (the user brings their own key).
-
-    Ai { session: usize, question: String, key: String, url: String, model: String, job: Option<Arc<crate::ai::Job>>, chat: Vec<crate::ai::Turn>, scroll: f32, content_h: f32 },
 
     /// Send the scan structure to any chatbot, then read its answer back.
 
@@ -667,6 +668,10 @@ pub struct App {
 
     pub settings_content_h: f32,
 
+    /// Screen to return to when leaving the Settings page.
+
+    pub settings_back: Screen,
+
     /// Home page scroll offset and measured content height.
 
     pub home_scroll: f32,
@@ -686,10 +691,6 @@ pub struct App {
     pub update_restart: bool,
 
     pub sponsors: crate::sponsor::Sponsors,
-
-    /// App icon as a texture, for the home header.
-
-    pub logo: Option<egui::TextureHandle>,
 
     pub dock: DockState,
 
@@ -714,10 +715,6 @@ pub struct App {
         /// Installing the `squirreldisk` command from Settings: the outcome.
 
     pub cli_job: Option<Arc<Mutex<Option<Result<(), String>>>>>,
-
-    /// Downloading the small AI model (Ask AI window): the state.
-
-    pub local_dl: Option<Arc<crate::localai::Download>>,
 
     /// The finished scans `squirreldisk scan` can read (see [`crate::ipc`]).
 
@@ -1087,6 +1084,8 @@ impl App {
 
             settings_content_h: 640.0,
 
+            settings_back: Screen::Home,
+
             home_scroll: 0.0,
 
             home_content_h: 0.0,
@@ -1099,8 +1098,6 @@ impl App {
 
             sponsors: crate::sponsor::Sponsors::start(settings.sponsor_measurement),
 
-            logo: None,
-
             dock: DockState::default(),
 
             director: super::director::Director::from_env(),
@@ -1110,8 +1107,6 @@ impl App {
             open_at_start: None,
 
             cli_job: None,
-
-            local_dl: None,
 
             placing: if std::env::var("SQD_WINDOW").is_ok() { u8::MAX } else { 0 },
 
@@ -1187,7 +1182,7 @@ impl App {
 
                 Screen::Session(i) => self.sessions.get(i).filter(|s| s.is_scanning()),
 
-                Screen::Home | Screen::Dupes | Screen::Compare => None,
+                Screen::Home | Screen::Dupes | Screen::Compare | Screen::Settings => None,
 
             };
 
@@ -1463,7 +1458,7 @@ impl App {
 
         };
 
-        let busy = self.modal.is_some() || self.ctx_menu.is_some() || self.drag.is_some() || self.director.is_some() || self.sessions.iter().any(|s| s.is_scanning());
+        let busy = self.modal.is_some() || self.ctx_menu.is_some() || self.drag.is_some() || self.director.is_some() || self.screen == Screen::Settings || self.sessions.iter().any(|s| s.is_scanning());
 
         if busy || self.update_prompted.as_ref() == Some(version) {
 
@@ -2182,6 +2177,8 @@ impl eframe::App for App {
 
             Screen::Compare => self.compare_ui(ui, screen),
 
+            Screen::Settings => self.settings_ui(ui, screen),
+
             Screen::Session(i) => {
 
                 if i < self.sessions.len() {
@@ -2220,11 +2217,9 @@ impl eframe::App for App {
             self.open_modal(Modal::Shortcuts);
         }
 
-        if open_settings && !matches!(self.modal, Some(Modal::Deleting { .. } | Modal::Compressing { .. } | Modal::DupesRemoving { .. }) | Some(Modal::Settings)) {
+        if open_settings && self.screen != Screen::Settings && !matches!(self.modal, Some(Modal::Deleting { .. } | Modal::Compressing { .. } | Modal::DupesRemoving { .. })) {
 
-            self.ctx_menu = None;
-
-            self.open_modal(Modal::Settings);
+            self.open_settings();
 
         }
 
@@ -2243,6 +2238,10 @@ impl eframe::App for App {
             } else if self.drag.is_some() {
 
                 self.drag = None;
+
+            } else if self.screen == Screen::Settings {
+
+                self.close_settings();
 
             } else if self.screen == Screen::Dupes {
 
@@ -2294,9 +2293,15 @@ impl eframe::App for App {
 
             || match self.screen {
 
-                Screen::Session(i) => self.sessions.get(i).is_some_and(|s| if self.settings.chart_style == "treemap" { !s.treemap.settled } else { !s.anim.settled }),
+                Screen::Session(i) => self.sessions.get(i).is_some_and(|s| match self.settings.chart_style.as_str() {
+                    "treemap" => !s.treemap.settled,
+                    "icicle" => !s.icicle.settled,
+                    _ => !s.anim.settled,
+                }),
 
                 Screen::Home => false,
+
+                Screen::Settings => false,
 
                 Screen::Compare => false,
 

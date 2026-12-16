@@ -309,6 +309,8 @@ mod tests {
                 include_str!("ui/fx.rs"),
                 include_str!("ui/ads.rs"),
                 include_str!("ui/app.rs"),
+                include_str!("ui/settings.rs"),
+                include_str!("ui/icicle.rs"),
                 include_str!("sponsor/mod.rs"),
                 include_str!("sponsor/interests.rs"),
                 include_str!("i18n.rs"),

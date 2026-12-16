@@ -5,6 +5,7 @@
 //! * `SQD_SHOT=<prefix>`     save screenshots as `<prefix>-<n>.bmp`
 //! * `SQD_SHOT_AT=3,8`       seconds after launch at which to shoot
 //! * `SQD_MODAL=settings|settings-end|ssh|sshauth|rclone|delete` open a modal before shooting
+//! * `SQD_IMPORT=<file>`     fill the import box with this answer text (with `SQD_MODAL=export`)
 //! * `SQD_COLLECT=2`         collect the N biggest children of the root
 //! * `SQD_QUIT=1`            quit after the last screenshot
 //! * `SQD_FULLSCREEN=1`      go full screen at launch
@@ -171,10 +172,10 @@ impl App {
         if !self.debug.modal_done && self.time > self.debug.shots.first().copied().unwrap_or(3.0) - 1.0 {
             self.debug.modal_done = true;
             match std::env::var("SQD_MODAL").as_deref() {
-                Ok("settings") => self.open_modal(Modal::Settings),
-                Ok("settings-end") => self.open_modal(Modal::Settings),
+                Ok("settings") => self.open_settings(),
+                Ok("settings-end") => self.open_settings(),
                 Ok("languages") => {
-                    self.open_modal(Modal::Settings);
+                    self.open_settings();
                     self.lang_picker = true;
                     super::app::install_fonts(ctx, crate::i18n::current(), true);
                 }
@@ -191,23 +192,9 @@ impl App {
                         self.open_compare(place);
                     }
                 }
-                Ok("share") | Ok("export") => self.open_modal(Modal::ExportImport { session: 0, pasted: String::new(), scroll: 0.0, content_h: 0.0, include_personal: false }),
-                Ok("ai-chat") => {
-                    let (key, url, model) = (self.settings.ai_key.clone(), self.settings.ai_url.clone(), self.settings.ai_model.clone());
-                    let mut chat = vec![crate::ai::Turn::me(crate::ai::DEFAULT_QUESTION)];
-                    chat.push(crate::ai::Turn { me: false, text: super::modals::FAKE_ANSWER.to_string(), err: false });
-                    self.open_modal(Modal::Ai { session: 0, question: String::new(), key, url, model, job: None, chat, scroll: 0.0, content_h: 0.0 });
-                }
-                Ok("ai") => {
-                    let (key, url, model) = (self.settings.ai_key.clone(), self.settings.ai_url.clone(), self.settings.ai_model.clone());
-                    let question = crate::ai::DEFAULT_QUESTION.to_string();
-                    // SQD_AI_FAKE=1: a made-up answer, to see the result layout
-                    let job = std::env::var_os("SQD_AI_FAKE").map(|_| {
-                        let job = std::sync::Arc::new(crate::ai::Job::default());
-                        job.set(Ok(super::modals::FAKE_ANSWER.to_string()));
-                        job
-                    });
-                    self.open_modal(Modal::Ai { session: 0, question, key, url, model, job, chat: Vec::new(), scroll: 0.0, content_h: 0.0 });
+                Ok("share") | Ok("export") => {
+                    let pasted = std::env::var("SQD_IMPORT").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+                    self.open_modal(Modal::ExportImport { session: 0, pasted, scroll: 0.0, content_h: 0.0, include_personal: false })
                 }
                 Ok("rclone") => {
                     self.open_modal(Modal::Rclone { path: String::new(), confirm_remove: None });

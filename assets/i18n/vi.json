@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "Không thể mở tệp: {error}",
   "Largest files": "Tệp lớn nhất",
   "Sort: Size": "Sắp xếp: Kích thước",
-  "Sort: A–Z": "Sắp xếp: A–Z"
+  "Sort: A–Z": "Sắp xếp: A–Z",
+  "Icicle": "Băng trụ",
+  "Rings, nested boxes or layered rows": "Vòng, hộp lồng nhau hoặc hàng xếp lớp",
+  "Nothing large enough to comment on.": "Không có gì đủ lớn để nhận xét.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "Xem trước: {ready} đường dẫn sẵn sàng ({size}), {personal} cá nhân, {protected} được bảo vệ, {missing} không tìm thấy"
 }

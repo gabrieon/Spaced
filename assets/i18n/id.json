@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "Tidak dapat membuka file: {error}",
   "Largest files": "File terbesar",
   "Sort: Size": "Urutkan: Ukuran",
-  "Sort: A–Z": "Urutkan: A–Z"
+  "Sort: A–Z": "Urutkan: A–Z",
+  "Icicle": "Icicle",
+  "Rings, nested boxes or layered rows": "Cincin, kotak bersarang, atau baris berlapis",
+  "Nothing large enough to comment on.": "Tidak ada yang cukup besar untuk dikomentari.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "Pratinjau: {ready} jalur siap ({size}), {personal} pribadi, {protected} dilindungi, {missing} tidak ditemukan"
 }

@@ -93,10 +93,10 @@ impl App {
             (chart, panel, collector)
         };
 
-        if self.settings.chart_style == "treemap" {
-            self.treemap_ui(ui, chart, panel, si);
-        } else {
-            self.chart_ui(ui, chart, panel, si);
+        match self.settings.chart_style.as_str() {
+            "treemap" => self.treemap_ui(ui, chart, panel, si),
+            "icicle" => self.icicle_ui(ui, chart, panel, si),
+            _ => self.chart_ui(ui, chart, panel, si),
         }
         self.panel_ui(ui, panel, si);
         self.collector_ui(ui, collector, si);
@@ -158,18 +158,18 @@ impl App {
         let settings_label = tr("Settings");
         let set_w = ui.painter().layout_no_wrap(settings_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let set_rect = Rect::from_min_size(Pos2::new(bar.right() - 14.0 - set_w, cy - 14.0), Vec2::new(set_w, 28.0));
-        let ai_label = tr("Ask AI");
-        let aw = ui.painter().layout_no_wrap(ai_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
+        let ex_label = tr("Export / Import");
+        let ex_w = ui.painter().layout_no_wrap(ex_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let adv_label = tr("Advice");
         let adv_w = ui.painter().layout_no_wrap(adv_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let chg_label = tr("What changed");
         let chg_w = ui.painter().layout_no_wrap(chg_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
-        let ai_left = set_rect.left() - 38.0 - aw;
-        let adv_left = ai_left - 8.0 - adv_w;
+        let ex_left = set_rect.left() - 38.0 - ex_w;
+        let adv_left = ex_left - 8.0 - adv_w;
         let chg_left = adv_left - 8.0 - chg_w;
         let show_advice = adv_left - x >= 140.0;
         let show_change = chg_left - x >= 140.0;
-        let right_limit = if show_change { chg_left - 10.0 } else if show_advice { adv_left - 10.0 } else { ai_left - 8.0 };
+        let right_limit = if show_change { chg_left - 10.0 } else if show_advice { adv_left - 10.0 } else { ex_left - 8.0 };
         let mut shown = crumbs.clone();
         let widths = |v: &Vec<(String, Option<View>)>, p: &egui::Painter| -> f32 {
             v.iter().map(|(n, _)| p.layout_no_wrap(n.clone(), bold(13.0), Color32::WHITE).size().x.min(200.0) + 30.0).sum()
@@ -218,7 +218,7 @@ impl App {
         // right side: Settings with its word, then scan again
         self.mark("settings", set_rect);
         if widgets::button_ex(ui, set_rect, Id::new("settings2"), settings_label, Some(Icon::Gear), BtnStyle::Ghost, &theme, true).clicked() {
-            self.open_modal(Modal::Settings);
+            self.open_settings();
         }
         let scanning = self.sessions[si].is_scanning();
         let rs = Rect::from_center_size(Pos2::new(set_rect.left() - 18.0, cy), Vec2::splat(nav));
@@ -234,8 +234,8 @@ impl App {
                 self.start_session(t);
             }
         }
-        // built-in advice (offline), then the AI (with the user's own key)
-        let ar = Rect::from_min_size(Pos2::new(ai_left, cy - 14.0), Vec2::new(aw, 28.0));
+        // built-in advice (offline), then Export / Import for any AI chat
+        let ar = Rect::from_min_size(Pos2::new(ex_left, cy - 14.0), Vec2::new(ex_w, 28.0));
         if show_change {
             let chg = Rect::from_min_size(Pos2::new(chg_left, cy - 14.0), Vec2::new(chg_w, 28.0));
             self.mark("changed", chg);
@@ -251,19 +251,9 @@ impl App {
                 self.open_modal(Modal::Advice { session: si, scroll: 0.0, content_h: 0.0 });
             }
         }
-        self.mark("ask-ai", ar);
-        if widgets::button_ex(ui, ar, Id::new("ask-ai"), ai_label, Some(Icon::Sparkle), BtnStyle::Primary, &theme, true).clicked() {
-            self.open_modal(Modal::Ai {
-                session: si,
-                question: crate::ai::DEFAULT_QUESTION.to_string(),
-                key: self.settings.ai_key.clone(),
-                url: self.settings.ai_url.clone(),
-                model: self.settings.ai_model.clone(),
-                job: None,
-                chat: Vec::new(),
-                scroll: 0.0,
-                content_h: 0.0,
-            });
+        self.mark("export-ai", ar);
+        if widgets::button_ex(ui, ar, Id::new("export-ai"), ex_label, Some(Icon::Sparkle), BtnStyle::Primary, &theme, true).clicked() {
+            self.open_modal(Modal::ExportImport { session: si, pasted: String::new(), scroll: 0.0, content_h: 0.0, include_personal: false });
         }
     }
 
@@ -646,7 +636,7 @@ impl App {
             p.rect_filled(panel, cr(12.0), with_alpha(theme.surface, if theme.dark { 0.72 } else { 0.9 }));
             p.rect_stroke(panel, cr(12.0), Stroke::new(1.0, with_alpha(theme.stroke, 0.6)), egui::StrokeKind::Inside);
         }
-        let treemap_mode = self.settings.chart_style == "treemap";
+        let chart_mode = self.settings.chart_style.clone();
         // biggest files under the panel view: worked out again when the tree changes
         {
             let s = &mut self.sessions[si];
@@ -747,7 +737,12 @@ impl App {
             .enumerate()
             .map(|(k, &c)| {
                 let n = t.get(c);
-                let color = (if treemap_mode { s.treemap.color_of(c as u64) } else { s.anim.anims.get(&(c as u64)).map(|a| a.color) }).unwrap_or(match n.kind {
+                let laid_out = match chart_mode.as_str() {
+                    "treemap" => s.treemap.color_of(c as u64),
+                    "icicle" => s.icicle.color_of(c as u64),
+                    _ => s.anim.anims.get(&(c as u64)).map(|a| a.color),
+                };
+                let color = laid_out.unwrap_or(match n.kind {
                     Kind::Dir | Kind::File => theme.sibling_color(k, 1, n.kind == Kind::File),
                     _ => theme.neutral,
                 });

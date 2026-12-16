@@ -21,8 +21,6 @@ mod advisor;
 #[cfg(feature = "gui")]
 mod ai;
 #[cfg(feature = "gui")]
-mod localai;
-#[cfg(feature = "gui")]
 mod disks;
 mod dupes;
 #[cfg(feature = "gui")]

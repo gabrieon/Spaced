@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "Не вдалося відкрити файл: {error}",
   "Largest files": "Найбільші файли",
   "Sort: Size": "Сортування: Розмір",
-  "Sort: A–Z": "Сортування: А–Я"
+  "Sort: A–Z": "Сортування: А–Я",
+  "Icicle": "Бурулька",
+  "Rings, nested boxes or layered rows": "Кільця, вкладені блоки або шаруваті ряди",
+  "Nothing large enough to comment on.": "Нічого достатньо великого, щоб це прокоментувати.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "Попередній перегляд: готово шляхів: {ready} ({size}), особистих: {personal}, захищених: {protected}, не знайдено: {missing}"
 }

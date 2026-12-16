@@ -212,10 +212,10 @@ pub fn layout(tree: &Tree, view: View, area: Rect, max_depth: usize, theme: &The
 #[derive(Clone, Debug)]
 pub struct TileAnim {
     pub tile: Tile,
-    rect: Rect,
-    color: Color32,
-    alpha: f32,
-    hover: f32,
+    pub(super) rect: Rect,
+    pub(super) color: Color32,
+    pub(super) alpha: f32,
+    pub(super) hover: f32,
     alive: bool,
 }
 
@@ -233,7 +233,7 @@ fn lerp_rect(a: Rect, b: Rect, k: f32) -> Rect {
 }
 
 impl TreemapState {
-    fn set_target(&mut self, tiles: Vec<Tile>) {
+    pub(super) fn set_target(&mut self, tiles: Vec<Tile>) {
         for a in self.anims.values_mut() {
             a.alive = false;
         }
@@ -255,7 +255,7 @@ impl TreemapState {
         self.settled = false;
     }
 
-    fn step(&mut self, dt: f32, hovered: Option<u64>) {
+    pub(super) fn step(&mut self, dt: f32, hovered: Option<u64>) {
         let k = 1.0 - (-dt * 12.0).exp();
         let kh = 1.0 - (-dt * 18.0).exp();
         let mut moving = false;
@@ -291,7 +291,7 @@ impl TreemapState {
         self.anims.get(&key).filter(|a| a.alive).map(|a| a.tile.color)
     }
 
-    fn draw_list(&self) -> Vec<&TileAnim> {
+    pub(super) fn draw_list(&self) -> Vec<&TileAnim> {
         let mut v: Vec<&TileAnim> = self.anims.values().filter(|a| !a.alive && a.alpha > 0.01).collect();
         v.extend(self.order.iter().filter_map(|k| self.anims.get(k)));
         v
@@ -300,6 +300,11 @@ impl TreemapState {
     /// Deepest tile under `p`.
     fn hit(&self, p: Pos2) -> Option<&TileAnim> {
         self.order.iter().rev().filter_map(|k| self.anims.get(k)).find(|a| a.alpha > 0.5 && a.tile.depth > 0 && a.rect.contains(p))
+    }
+
+    /// Tile under `p`, including the root row (used by the icicle view).
+    pub(super) fn hit_any(&self, p: Pos2) -> Option<&TileAnim> {
+        self.order.iter().rev().filter_map(|k| self.anims.get(k)).find(|a| a.alpha > 0.5 && a.rect.contains(p))
     }
 }
 

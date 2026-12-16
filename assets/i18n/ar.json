@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "تعذّر فتح الملف: {error}",
   "Largest files": "أكبر الملفات",
   "Sort: Size": "الترتيب: الحجم",
-  "Sort: A–Z": "الترتيب: أ–ي"
+  "Sort: A–Z": "الترتيب: أ–ي",
+  "Icicle": "أيقونات جليدية",
+  "Rings, nested boxes or layered rows": "حلقات وصناديق متداخلة أو صفوف طبقية",
+  "Nothing large enough to comment on.": "لا شيء كبير بما يكفي للتعليق عليه.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "معاينة: {ready} مسار جاهز ({size})، {personal} شخصي، {protected} محمي، {missing} غير موجود"
 }

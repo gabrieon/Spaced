@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "Dosya açılamadı: {error}",
   "Largest files": "En büyük dosyalar",
   "Sort: Size": "Sırala: Boyut",
-  "Sort: A–Z": "Sırala: A–Z"
+  "Sort: A–Z": "Sırala: A–Z",
+  "Icicle": "Sarkıt",
+  "Rings, nested boxes or layered rows": "Halkalar, iç içe kutular veya katmanlı satırlar",
+  "Nothing large enough to comment on.": "Yorum yapacak kadar büyük bir şey yok.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "Önizleme: {ready} yol hazır ({size}), {personal} kişisel, {protected} korumalı, {missing} bulunamadı"
 }

@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "கோப்பைத் திறக்க முடியவில்லை: {error}",
   "Largest files": "மிகப்பெரிய கோப்புகள்",
   "Sort: Size": "வரிசை: அளவு",
-  "Sort: A–Z": "வரிசை: A–Z"
+  "Sort: A–Z": "வரிசை: A–Z",
+  "Icicle": "பனிக்கட்டி",
+  "Rings, nested boxes or layered rows": "வளையங்கள், உள்ளமைந்த பெட்டிகள் அல்லது அடுக்கு வரிசைகள்",
+  "Nothing large enough to comment on.": "கருத்து சொல்லும் அளவுக்குப் பெரியது எதுவும் இல்லை.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "முன்னோட்டம்: {ready} பாதைகள் தயார் ({size}), {personal} தனிப்பட்டவை, {protected} பாதுகாக்கப்பட்டவை, {missing} கண்டறியப்படவில்லை"
 }

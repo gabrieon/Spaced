@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "फ़ाइल खोली नहीं जा सकी: {error}",
   "Largest files": "सबसे बड़ी फ़ाइलें",
   "Sort: Size": "क्रम: आकार",
-  "Sort: A–Z": "क्रम: A–Z"
+  "Sort: A–Z": "क्रम: A–Z",
+  "Icicle": "हिमलंब",
+  "Rings, nested boxes or layered rows": "छल्ले, नेस्टेड बक्से या परतदार पंक्तियाँ",
+  "Nothing large enough to comment on.": "टिप्पणी करने के लिए कुछ भी इतना बड़ा नहीं है।",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "पूर्वावलोकन: {ready} पथ तैयार ({size}), {personal} निजी, {protected} सुरक्षित, {missing} नहीं मिले"
 }

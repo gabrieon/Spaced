@@ -48,26 +48,17 @@ impl App {
         let lift = if adv_open { 0.0 } else { ((screen.height() - closed_h) / 2.0).clamp(0.0, 90.0) };
         let mut y = page_top + TITLEBAR_INSET + 24.0 + lift;
 
-        // --- header
+        // --- header: tagline on the left, Settings on the right (no brand mark)
         {
             let p = ui.painter();
             let _ = t;
-            let logo = Rect::from_min_size(Pos2::new(x0, y + 2.0), Vec2::splat(46.0));
-            let tex = self.logo.get_or_insert_with(|| {
-                let px = 184;
-                let pm = crate::icon::render(px as u32, crate::icon::Frame::IDLE, false);
-                let img = egui::ColorImage::from_rgba_unmultiplied([px, px], &crate::icon::rgba(&pm));
-                ui.ctx().load_texture("app-icon", img, egui::TextureOptions::LINEAR)
-            });
-            p.image(tex.id(), logo, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-            p.text(Pos2::new(x0 + 58.0, y + 8.0), Align2::LEFT_TOP, "SquirrelDisk", widgets::brand(26.0), theme.text);
-            p.text(Pos2::new(x0 + 59.0, y + 40.0), Align2::LEFT_TOP, tr("See what's using your disk space, and clean it up safely."), font(13.0), theme.text_dim);
+            p.text(Pos2::new(x0, y + 8.0), Align2::LEFT_TOP, tr("See what's using your disk space, and clean it up safely."), font(13.0), theme.text_dim);
         }
         let set_label = tr("Settings");
         let sw = ui.painter().layout_no_wrap(set_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
-        let gear = Rect::from_min_size(Pos2::new(x0 + w - sw, y + 12.0), Vec2::new(sw, 28.0));
+        let gear = Rect::from_min_size(Pos2::new(x0 + w - sw, y + 2.0), Vec2::new(sw, 28.0));
         if widgets::button_ex(ui, gear, Id::new("settings"), set_label, Some(Icon::Gear), BtnStyle::Ghost, &theme, true).clicked() {
-            self.open_modal(Modal::Settings);
+            self.open_settings();
         }
         self.update_pill(ui, screen, gear.right());
         y += 92.0;

@@ -794,7 +794,7 @@ impl App {
         let sw = ui.painter().layout_no_wrap(set_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let gear = Rect::from_min_size(Pos2::new(bar.right() - 14.0 - sw, cy - 14.0), Vec2::new(sw, 28.0));
         if widgets::button_ex(ui, gear, Id::new("dupes-settings"), set_label, Some(Icon::Gear), BtnStyle::Ghost, &theme, true).clicked() {
-            self.open_modal(super::app::Modal::Settings);
+            self.open_settings();
         }
     }
 

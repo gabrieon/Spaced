@@ -18,6 +18,8 @@ pub mod macos;
 pub mod ads;
 pub mod director;
 pub mod treemap;
+pub mod icicle;
+pub mod settings;
 pub mod titlebar;
 
 /// "Choose a folder" dialog. Android has no system file dialog, so the

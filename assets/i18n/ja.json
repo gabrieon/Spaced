@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "ファイルを開けませんでした: {error}",
   "Largest files": "最も大きいファイル",
   "Sort: Size": "並び替え：サイズ",
-  "Sort: A–Z": "並び替え：A–Z"
+  "Sort: A–Z": "並び替え：A–Z",
+  "Icicle": "アイシクル",
+  "Rings, nested boxes or layered rows": "リング、入れ子の箱、層状の行",
+  "Nothing large enough to comment on.": "コメントできるほど大きなものはありません。",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "プレビュー: 準備完了 {ready} 件 ({size})、個人 {personal} 件、保護 {protected} 件、未検出 {missing} 件"
 }

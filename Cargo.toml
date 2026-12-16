@@ -7,16 +7,13 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/adileo/squirreldisk"
 
 [features]
-default = ["gui", "picker", "localai"]
+default = ["gui", "picker"]
 # Everything needed for the desktop app. Build with --no-default-features
 # to get the tiny headless agent used on remote servers.
 gui = ["dep:eframe", "dep:egui_glow", "dep:notify", "dep:sysinfo", "dep:rodio", "dep:ureq", "dep:self-replace", "dep:tiny-skia", "dep:miniz_oxide", "dep:ring", "dep:skrifa"]
 # The system folder dialog. Android has none, and `rfd` has no backend there,
 # so the Android build uses `gui` alone ("Choose a folder" then does nothing).
 picker = ["dep:rfd"]
-# A small AI model that runs on the computer (Qwen3 0.6B, downloaded once).
-# candelabra is CPU-only by default. Android builds leave this off.
-localai = ["dep:candelabra", "dep:candle-core", "dep:tokenizers"]
 
 [dependencies]
 eframe = { optional = true, version = "0.36", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
@@ -37,11 +34,6 @@ tiny-skia = { version = "0.12", optional = true, default-features = false, featu
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
 md-5 = "0.11.0"
 sha1 = "0.11.0"
-# Small on-device AI (see the `localai` feature). Pure Rust, CPU only:
-# no CUDA, no Metal, so the one Windows build works everywhere.
-candelabra = { version = "0.2", optional = true, default-features = false }
-candle-core = { version = "0.9", optional = true, default-features = false }
-tokenizers = { version = "0.19", optional = true, default-features = false, features = ["onig"] }
 
 # Android starts a NativeActivity, which calls `android_main` in a shared
 # library rather than a `main()` in an executable.

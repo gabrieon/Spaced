@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "Bestand kon niet worden geopend: {error}",
   "Largest files": "Grootste bestanden",
   "Sort: Size": "Sorteren: Grootte",
-  "Sort: A–Z": "Sorteren: A–Z"
+  "Sort: A–Z": "Sorteren: A–Z",
+  "Icicle": "IJspegel",
+  "Rings, nested boxes or layered rows": "Ringen, geneste vakken of gelaagde rijen",
+  "Nothing large enough to comment on.": "Niets groot genoeg om iets over te zeggen.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "Voorbeeld: {ready} paden klaar ({size}), {personal} persoonlijk, {protected} beschermd, {missing} niet gevonden"
 }

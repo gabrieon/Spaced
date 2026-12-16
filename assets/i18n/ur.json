@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "فائل کھولی نہیں جا سکی: {error}",
   "Largest files": "سب سے بڑی فائلیں",
   "Sort: Size": "ترتیب: سائز",
-  "Sort: A–Z": "ترتیب: A–Z"
+  "Sort: A–Z": "ترتیب: A–Z",
+  "Icicle": "آئسکل",
+  "Rings, nested boxes or layered rows": "حلقے، نیسٹڈ باکس یا تہہ دار قطاریں",
+  "Nothing large enough to comment on.": "تبصرہ کرنے کے قابل کچھ بھی اتنا بڑا نہیں ہے۔",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "پیش نظارہ: {ready} راستے تیار ({size})، {personal} ذاتی، {protected} محفوظ، {missing} نہیں ملے"
 }

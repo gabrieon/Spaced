@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "ఫైలును తెరవలేకపోయింది: {error}",
   "Largest files": "అతిపెద్ద ఫైల్‌లు",
   "Sort: Size": "క్రమం: పరిమాణం",
-  "Sort: A–Z": "క్రమం: A–Z"
+  "Sort: A–Z": "క్రమం: A–Z",
+  "Icicle": "ఐసికిల్",
+  "Rings, nested boxes or layered rows": "వలయాలు, నెస్టెడ్ బాక్సులు లేదా పొర వరుసలు",
+  "Nothing large enough to comment on.": "వ్యాఖ్యానించేంత పెద్దది ఏదీ లేదు.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "ప్రివ్యూ: {ready} మార్గాలు సిద్ధం ({size}), {personal} వ్యక్తిగతం, {protected} రక్షితం, {missing} కనుగొనబడలేదు"
 }

@@ -78,13 +78,6 @@ pub struct Settings {
     pub compressed_saved: u64,
     /// The `squirreldisk` command was set up (or tried) at first launch.
     pub cli_offered: bool,
-    /// AI advice: the user's own key, provider address and model.
-    pub ai_key: String,
-    pub ai_url: String,
-    pub ai_model: String,
-    /// Use the small AI model on this computer (downloaded once) instead
-    /// of a provider with a key. False keeps the old cloud behaviour.
-    pub ai_local: bool,
 }
 
 impl Default for Settings {
@@ -110,10 +103,6 @@ impl Default for Settings {
             folder_menu: false,
             compressed_saved: 0,
             cli_offered: false,
-            ai_key: String::new(),
-            ai_url: "https://api.openai.com/v1".into(),
-            ai_model: "gpt-4o-mini".into(),
-            ai_local: false,
         }
     }
 }

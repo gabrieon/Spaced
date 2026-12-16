@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "파일을 열 수 없습니다: {error}",
   "Largest files": "가장 큰 파일",
   "Sort: Size": "정렬: 크기",
-  "Sort: A–Z": "정렬: A–Z"
+  "Sort: A–Z": "정렬: A–Z",
+  "Icicle": "고드름",
+  "Rings, nested boxes or layered rows": "링, 중첩 상자 또는 레이어 행",
+  "Nothing large enough to comment on.": "언급할 만큼 큰 항목이 없습니다.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "미리보기: 준비된 경로 {ready}개({size}), 개인 {personal}개, 보호 {protected}개, 찾을 수 없음 {missing}개"
 }

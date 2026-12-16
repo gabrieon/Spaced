@@ -16,7 +16,6 @@ pub const GITHUB_REPO: &str = "gabrieon/Spaced";
 
 mod agent;
 mod ai;
-mod localai;
 mod advisor;
 mod cli;
 mod compress;

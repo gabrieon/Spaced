@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "No se pudo abrir el archivo: {error}",
   "Largest files": "Archivos más grandes",
   "Sort: Size": "Orden: Tamaño",
-  "Sort: A–Z": "Orden: A–Z"
+  "Sort: A–Z": "Orden: A–Z",
+  "Icicle": "Carámbano",
+  "Rings, nested boxes or layered rows": "Anillos, cajas anidadas o filas en capas",
+  "Nothing large enough to comment on.": "Nada lo bastante grande para comentar.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "Vista previa: {ready} rutas listas ({size}), {personal} personales, {protected} protegidas, {missing} no encontradas"
 }

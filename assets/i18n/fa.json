@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "باز کردن فایل ممکن نشد: {error}",
   "Largest files": "بزرگ‌ترین فایل‌ها",
   "Sort: Size": "ترتیب: اندازه",
-  "Sort: A–Z": "ترتیب: A–Z"
+  "Sort: A–Z": "ترتیب: A–Z",
+  "Icicle": "قندیل یخی",
+  "Rings, nested boxes or layered rows": "حلقه‌ها، جعبه‌های تودرتو یا ردیف‌های لایه‌ای",
+  "Nothing large enough to comment on.": "چیزی به اندازه کافی بزرگ برای اظهار نظر نیست.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "پیش‌نمایش: {ready} مسیر آماده ({size})، {personal} شخصی، {protected} محافظت‌شده، {missing} یافت نشد"
 }

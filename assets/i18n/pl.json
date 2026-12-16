@@ -524,5 +524,9 @@
   "Could not open the file: {error}": "Nie można otworzyć pliku: {error}",
   "Largest files": "Największe pliki",
   "Sort: Size": "Sortuj: Rozmiar",
-  "Sort: A–Z": "Sortuj: A–Z"
+  "Sort: A–Z": "Sortuj: A–Z",
+  "Icicle": "Sopel",
+  "Rings, nested boxes or layered rows": "Pierścienie, zagnieżdżone pola lub warstwowe wiersze",
+  "Nothing large enough to comment on.": "Nic nie jest wystarczająco duże, by to skomentować.",
+  "Preview: {ready} paths ready ({size}), {personal} personal, {protected} protected, {missing} not found": "Podgląd: {ready} ścieżek gotowych ({size}), {personal} osobistych, {protected} chronionych, {missing} nie znaleziono"
 }
