@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "คำตอบนั้นมีเฉพาะไฟล์ส่วนตัวเท่านั้น เปิด \"รวมไฟล์ส่วนตัว\" แล้วกด \"เลือกเส้นทางเหล่านี้\" อีกครั้ง",
   "Saved {name}. Attach it to any AI chat.": "บันทึก {name} แล้ว แนบไฟล์นี้ไปยังแชท AI ใดก็ได้",
   "Could not save the file: {error}": "บันทึกไฟล์ไม่ได้: {error}",
-  "Could not open the file: {error}": "เปิดไฟล์ไม่ได้: {error}"
+  "Could not open the file: {error}": "เปิดไฟล์ไม่ได้: {error}",
+  "Largest files": "ไฟล์ที่ใหญ่ที่สุด",
+  "Sort: Size": "เรียง: ขนาด",
+  "Sort: A–Z": "เรียง: A–Z"
 }

@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "그 답변에는 개인 파일만 있었습니다. \"개인 파일 포함\"을 켜고 \"이 경로 선택\"을 다시 누르세요.",
   "Saved {name}. Attach it to any AI chat.": "{name} 저장됨. 원하는 AI 채팅에 첨부하세요.",
   "Could not save the file: {error}": "파일을 저장할 수 없습니다: {error}",
-  "Could not open the file: {error}": "파일을 열 수 없습니다: {error}"
+  "Could not open the file: {error}": "파일을 열 수 없습니다: {error}",
+  "Largest files": "가장 큰 파일",
+  "Sort: Size": "정렬: 크기",
+  "Sort: A–Z": "정렬: A–Z"
 }

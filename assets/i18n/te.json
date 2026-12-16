@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "ఆ సమాధానంలో వ్యక్తిగత ఫైళ్లు మాత్రమే ఉన్నాయి. \"వ్యక్తిగత ఫైళ్లను చేర్చండి\" ఆన్ చేసి, మళ్లీ \"ఈ మార్గాలను ఎంచుకోండి\" నొక్కండి.",
   "Saved {name}. Attach it to any AI chat.": "{name} సేవ్ చేయబడింది. దాన్ని ఏ AI చాట్‌కైనా జతచేయండి.",
   "Could not save the file: {error}": "ఫైలును సేవ్ చేయలేకపోయింది: {error}",
-  "Could not open the file: {error}": "ఫైలును తెరవలేకపోయింది: {error}"
+  "Could not open the file: {error}": "ఫైలును తెరవలేకపోయింది: {error}",
+  "Largest files": "అతిపెద్ద ఫైల్‌లు",
+  "Sort: Size": "క్రమం: పరిమాణం",
+  "Sort: A–Z": "క్రమం: A–Z"
 }

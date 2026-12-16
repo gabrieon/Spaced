@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "அந்தப் பதிலில் தனிப்பட்ட கோப்புகள் மட்டுமே இருந்தன. \"தனிப்பட்ட கோப்புகளைச் சேர்\" என்பதை இயக்கி, மீண்டும் \"இந்தப் பாதைகளைத் தேர்ந்தெடு\" என்பதை அழுத்தவும்.",
   "Saved {name}. Attach it to any AI chat.": "{name} சேமிக்கப்பட்டது. அதை எந்த AI உரையாடலிலும் இணைக்கவும்.",
   "Could not save the file: {error}": "கோப்பைச் சேமிக்க முடியவில்லை: {error}",
-  "Could not open the file: {error}": "கோப்பைத் திறக்க முடியவில்லை: {error}"
+  "Could not open the file: {error}": "கோப்பைத் திறக்க முடியவில்லை: {error}",
+  "Largest files": "மிகப்பெரிய கோப்புகள்",
+  "Sort: Size": "வரிசை: அளவு",
+  "Sort: A–Z": "வரிசை: A–Z"
 }

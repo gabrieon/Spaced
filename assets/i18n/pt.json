@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "Essa resposta só tinha arquivos pessoais. Ative \"Incluir arquivos pessoais\" e pressione \"Selecionar estes caminhos\" novamente.",
   "Saved {name}. Attach it to any AI chat.": "{name} salvo. Anexe a qualquer chat de IA.",
   "Could not save the file: {error}": "Não foi possível salvar o arquivo: {error}",
-  "Could not open the file: {error}": "Não foi possível abrir o arquivo: {error}"
+  "Could not open the file: {error}": "Não foi possível abrir o arquivo: {error}",
+  "Largest files": "Maiores arquivos",
+  "Sort: Size": "Ordenar: Tamanho",
+  "Sort: A–Z": "Ordenar: A–Z"
 }

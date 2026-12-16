@@ -167,6 +167,14 @@ pub struct Session {
 
     pub name_scripts: u32,
 
+    /// Biggest files under the panel view (node ids), refreshed on a new tree.
+
+    pub largest: Vec<u32>,
+
+    pub facts_sig: (u64, u32, usize),
+
+    pub facts_at: Instant,
+
 }
 
 impl Session {
@@ -263,6 +271,12 @@ impl Session {
             names_checked: 0,
 
             name_scripts: 0,
+
+            largest: Vec::new(),
+
+            facts_sig: (0, u32::MAX, 0),
+
+            facts_at: Instant::now() - Duration::from_secs(60),
 
         }
 

@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "সেই উত্তরে শুধু ব্যক্তিগত ফাইল ছিল। ব্যক্তিগত ফাইল অন্তর্ভুক্ত করুন চালু করুন, তারপর আবার এই পথগুলি নির্বাচন করুন টিপুন।",
   "Saved {name}. Attach it to any AI chat.": "সংরক্ষিত {name}। এটি যেকোনো AI চ্যাটে সংযুক্ত করুন।",
   "Could not save the file: {error}": "ফাইল সংরক্ষণ করা যায়নি: {error}",
-  "Could not open the file: {error}": "ফাইল খোলা যায়নি: {error}"
+  "Could not open the file: {error}": "ফাইল খোলা যায়নি: {error}",
+  "Largest files": "সবচেয়ে বড় ফাইল",
+  "Sort: Size": "সাজান: আকার",
+  "Sort: A–Z": "সাজান: A–Z"
 }

@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "O yanıtta yalnızca kişisel dosyalar vardı. \"Kişisel dosyaları dahil et\" seçeneğini açın, sonra \"Bu yolları seç\" düğmesine yeniden basın.",
   "Saved {name}. Attach it to any AI chat.": "{name} kaydedildi. Bir AI sohbetine ekleyin.",
   "Could not save the file: {error}": "Dosya kaydedilemedi: {error}",
-  "Could not open the file: {error}": "Dosya açılamadı: {error}"
+  "Could not open the file: {error}": "Dosya açılamadı: {error}",
+  "Largest files": "En büyük dosyalar",
+  "Sort: Size": "Sırala: Boyut",
+  "Sort: A–Z": "Sırala: A–Z"
 }

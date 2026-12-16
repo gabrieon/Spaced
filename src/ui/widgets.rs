@@ -403,6 +403,26 @@ pub fn truncate(painter: &Painter, text: &str, font: &FontId, max_w: f32) -> Str
     chars[..lo].iter().collect::<String>() + "\u{2026}"
 }
 
+/// Text kept at the end, cut at the start with an ellipsis, to fit `max_w` (paths).
+pub fn truncate_left(painter: &Painter, text: &str, font: &FontId, max_w: f32) -> String {
+    let w = |s: &str| painter.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x;
+    if w(text) <= max_w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let s: String = "\u{2026}".to_string() + &chars[chars.len() - mid..].iter().collect::<String>();
+        if w(&s) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    "\u{2026}".to_string() + &chars[chars.len() - lo..].iter().collect::<String>()
+}
+
 // ---------------------------------------------------------------------------
 // Vector icons
 
@@ -418,6 +438,8 @@ pub enum Icon {
     Server,
     Cloud,
     Refresh,
+    /// Clock face: what changed since the last scan.
+    Clock,
     Close,
     Trash,
     Check,
@@ -530,6 +552,10 @@ pub fn draw_icon(p: &Painter, icon: Icon, r: Rect, c: Color32) {
             pts.push(g(21.0, 8.0));
             p.line(pts, stw);
             p.line(vec![g(21.0, 3.0), g(21.0, 8.0), g(16.0, 8.0)], stw);
+        }
+        Icon::Clock => {
+            p.circle_stroke(ctr, s * 0.42, st);
+            p.line(vec![at(0.0, -0.26), at(0.0, 0.0), at(0.22, 0.14)], st);
         }
         Icon::Trash => {
             p.line_segment([at(-0.75, -0.5), at(0.75, -0.5)], st);

@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "उस उत्तर में केवल व्यक्तिगत फ़ाइलें थीं। \"व्यक्तिगत फ़ाइलें शामिल करें\" चालू करें, फिर \"इन पथों को चुनें\" फिर दबाएँ।",
   "Saved {name}. Attach it to any AI chat.": "{name} सहेजा गया। इसे किसी भी AI चैट से जोड़ें।",
   "Could not save the file: {error}": "फ़ाइल सहेजी नहीं जा सकी: {error}",
-  "Could not open the file: {error}": "फ़ाइल खोली नहीं जा सकी: {error}"
+  "Could not open the file: {error}": "फ़ाइल खोली नहीं जा सकी: {error}",
+  "Largest files": "सबसे बड़ी फ़ाइलें",
+  "Sort: Size": "क्रम: आकार",
+  "Sort: A–Z": "क्रम: A–Z"
 }

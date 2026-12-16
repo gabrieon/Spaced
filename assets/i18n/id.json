@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "Jawaban itu hanya berisi file pribadi. Aktifkan \"Sertakan file pribadi\", lalu tekan \"Pilih jalur ini\" lagi.",
   "Saved {name}. Attach it to any AI chat.": "{name} disimpan. Lampirkan ke chat AI mana saja.",
   "Could not save the file: {error}": "Tidak dapat menyimpan file: {error}",
-  "Could not open the file: {error}": "Tidak dapat membuka file: {error}"
+  "Could not open the file: {error}": "Tidak dapat membuka file: {error}",
+  "Largest files": "File terbesar",
+  "Sort: Size": "Urutkan: Ukuran",
+  "Sort: A–Z": "Urutkan: A–Z"
 }

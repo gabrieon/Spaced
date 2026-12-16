@@ -156,8 +156,6 @@ pub fn layout(tree: &Tree, view: View, geo: &Geometry, rings: usize, theme: &The
                 let ang_rest = span * (rest as f64 / parent_size as f64) as f32;
                 if ang_rest >= min_angle * 0.6 {
                     let skip = base_skip + i;
-                    let mid = (a + ang_rest * 0.5) / TAU;
-                    let _ = mid;
                     out.push(Seg {
                         key: group_key(parent_node, skip),
                         node: parent_node,
@@ -174,10 +172,9 @@ pub fn layout(tree: &Tree, view: View, geo: &Geometry, rings: usize, theme: &The
             if ang < min_angle * 0.25 {
                 break;
             }
-            let mid = (a + ang * 0.5) / TAU;
             let color = match n.kind {
-                Kind::Dir => theme.segment_color(mid, depth as usize, false),
-                Kind::File => theme.segment_color(mid, depth as usize, true),
+                Kind::Dir => theme.sibling_color(i, depth as usize, false),
+                Kind::File => theme.sibling_color(i, depth as usize, true),
                 Kind::SmallFiles => theme.aggregate_color(),
                 Kind::Hidden => lerp_color(theme.neutral, theme.bg_bottom, 0.35),
                 Kind::Mount | Kind::Link => theme.text_faint,

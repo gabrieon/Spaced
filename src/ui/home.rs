@@ -63,8 +63,10 @@ impl App {
             p.text(Pos2::new(x0 + 58.0, y + 8.0), Align2::LEFT_TOP, "SquirrelDisk", widgets::brand(26.0), theme.text);
             p.text(Pos2::new(x0 + 59.0, y + 40.0), Align2::LEFT_TOP, tr("See what's using your disk space, and clean it up safely."), font(13.0), theme.text_dim);
         }
-        let gear = Rect::from_center_size(Pos2::new(x0 + w - 18.0, y + 26.0), Vec2::splat(36.0));
-        if widgets::icon_button(ui, gear, Id::new("settings"), Icon::Gear, &theme, true).clicked() {
+        let set_label = tr("Settings");
+        let sw = ui.painter().layout_no_wrap(set_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
+        let gear = Rect::from_min_size(Pos2::new(x0 + w - sw, y + 12.0), Vec2::new(sw, 28.0));
+        if widgets::button_ex(ui, gear, Id::new("settings"), set_label, Some(Icon::Gear), BtnStyle::Ghost, &theme, true).clicked() {
             self.open_modal(Modal::Settings);
         }
         self.update_pill(ui, screen, gear.right());
@@ -231,14 +233,14 @@ impl App {
                         p.rect_stroke(rect, cr(12.0), Stroke::new(1.0, theme.m3_outline_variant), egui::StrokeKind::Inside);
                         let tile = Rect::from_min_size(rect.min + Vec2::new(12.0, 6.0), Vec2::splat(40.0));
                         p.rect_filled(tile, cr(12.0), theme.accent);
-                        widgets::draw_icon(p, Icon::Refresh, tile.shrink(10.0), Color32::WHITE);
+                        widgets::draw_icon(p, Icon::Clock, tile.shrink(10.0), Color32::WHITE);
                         let title = if newest.is_empty() { place.clone() } else { newest.clone() };
                         let t2 = widgets::truncate(p, &title, &bold(14.0), rect.width() - 320.0);
                         p.text(Pos2::new(tile.right() + 12.0, rect.top() + 17.0), Align2::LEFT_CENTER, t2, bold(14.0), theme.text);
                         let s2 = widgets::truncate(p, &sub, &font(12.0), rect.width() - 320.0);
                         p.text(Pos2::new(tile.right() + 12.0, rect.top() + 37.0), Align2::LEFT_CENTER, s2, font(12.0), theme.text_dim);
                     }
-                    if widgets::button(ui, btn, id.with("b"), tr("What changed"), Some(Icon::Refresh), BtnStyle::Primary, &theme).clicked() || resp.clicked() {
+                    if widgets::button(ui, btn, id.with("b"), tr("What changed"), Some(Icon::Clock), BtnStyle::Primary, &theme).clicked() || resp.clicked() {
                         self.open_compare(place.clone());
                     }
                     y += 62.0;

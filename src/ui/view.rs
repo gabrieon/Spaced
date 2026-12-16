@@ -155,13 +155,16 @@ impl App {
         let f_last = bold(13.0);
         // Reserve the room the right-hand buttons need, so the crumbs stop
         // before them on every window width.
+        let settings_label = tr("Settings");
+        let set_w = ui.painter().layout_no_wrap(settings_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
+        let set_rect = Rect::from_min_size(Pos2::new(bar.right() - 14.0 - set_w, cy - 14.0), Vec2::new(set_w, 28.0));
         let ai_label = tr("Ask AI");
         let aw = ui.painter().layout_no_wrap(ai_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let adv_label = tr("Advice");
         let adv_w = ui.painter().layout_no_wrap(adv_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
         let chg_label = tr("What changed");
         let chg_w = ui.painter().layout_no_wrap(chg_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
-        let ai_left = bar.right() - 76.0 - aw;
+        let ai_left = set_rect.left() - 38.0 - aw;
         let adv_left = ai_left - 8.0 - adv_w;
         let chg_left = adv_left - 8.0 - chg_w;
         let show_advice = adv_left - x >= 140.0;
@@ -212,14 +215,13 @@ impl App {
             }
         }
 
-        // right side
-        let gear = Rect::from_center_size(Pos2::new(bar.right() - 24.0, cy), Vec2::splat(nav));
-        self.mark("settings", gear);
-        if widgets::icon_button(ui, gear, Id::new("settings2"), Icon::Gear, &theme, true).clicked() {
+        // right side: Settings with its word, then scan again
+        self.mark("settings", set_rect);
+        if widgets::button_ex(ui, set_rect, Id::new("settings2"), settings_label, Some(Icon::Gear), BtnStyle::Ghost, &theme, true).clicked() {
             self.open_modal(Modal::Settings);
         }
         let scanning = self.sessions[si].is_scanning();
-        let rs = Rect::from_center_size(Pos2::new(gear.left() - 18.0, cy), Vec2::splat(nav));
+        let rs = Rect::from_center_size(Pos2::new(set_rect.left() - 18.0, cy), Vec2::splat(nav));
         // an update is downloaded and waiting: offer the restart here too
         if matches!(self.updater.state(), crate::update::State::Ready(_)) {
             self.update_pill(ui, bar, rs.left() - 10.0);
@@ -237,7 +239,7 @@ impl App {
         if show_change {
             let chg = Rect::from_min_size(Pos2::new(chg_left, cy - 14.0), Vec2::new(chg_w, 28.0));
             self.mark("changed", chg);
-            if widgets::button_ex(ui, chg, Id::new("changed"), chg_label, Some(Icon::Refresh), BtnStyle::Subtle, &theme, true).clicked() {
+            if widgets::button_ex(ui, chg, Id::new("changed"), chg_label, Some(Icon::Clock), BtnStyle::Ghost, &theme, true).clicked() {
                 let place = self.place_key(&self.sessions[si].target.clone());
                 self.open_compare(place);
             }
@@ -245,12 +247,12 @@ impl App {
         if show_advice {
             let adv = Rect::from_min_size(Pos2::new(adv_left, cy - 14.0), Vec2::new(adv_w, 28.0));
             self.mark("advice", adv);
-            if widgets::button_ex(ui, adv, Id::new("advice"), adv_label, Some(Icon::Shield), BtnStyle::Subtle, &theme, true).clicked() {
+            if widgets::button_ex(ui, adv, Id::new("advice"), adv_label, Some(Icon::Shield), BtnStyle::Ghost, &theme, true).clicked() {
                 self.open_modal(Modal::Advice { session: si, scroll: 0.0, content_h: 0.0 });
             }
         }
         self.mark("ask-ai", ar);
-        if widgets::button_ex(ui, ar, Id::new("ask-ai"), ai_label, Some(Icon::Sparkle), BtnStyle::Subtle, &theme, true).clicked() {
+        if widgets::button_ex(ui, ar, Id::new("ask-ai"), ai_label, Some(Icon::Sparkle), BtnStyle::Primary, &theme, true).clicked() {
             self.open_modal(Modal::Ai {
                 session: si,
                 question: crate::ai::DEFAULT_QUESTION.to_string(),
@@ -436,6 +438,56 @@ impl App {
         let view = s.view;
         let center_label = view_label(&t, view);
         let center_size = sunburst::view_size(&t, view);
+        // labels on the large slices: folder name and share of this view
+        let mut seg_labels: Vec<(Pos2, String, f32, Color32)> = Vec::new();
+        if !scanning && center_size > 0 {
+            let f = font(11.0);
+            for a in &draw {
+                // only the first ring: the folders in this view
+                if (a.d - 1.0).abs() > 0.45 || a.alpha < 0.6 || matches!(a.kind, SegKind::Free) {
+                    continue;
+                }
+                let (r_in, r_out) = geo.radii(a.d);
+                if r_out - r_in < 16.0 {
+                    continue;
+                }
+                let span = (a.a1 - a.a0).max(0.0);
+                let mid_r = (r_in + r_out) * 0.5;
+                let chord = 2.0 * mid_r * (span * 0.5).min(std::f32::consts::FRAC_PI_2).sin();
+                if chord < 40.0 {
+                    continue;
+                }
+                let name = match a.kind {
+                    SegKind::Group { count, .. } => trf("{count} smaller items", &[("count", &fmt_count(count as u64))]),
+                    SegKind::Free => continue,
+                    _ => {
+                        if t.is_alive(a.node) {
+                            node_label(&t, a.node)
+                        } else {
+                            continue;
+                        }
+                    }
+                };
+                if name.is_empty() {
+                    continue;
+                }
+                let pct = a.size as f64 * 100.0 / center_size as f64;
+                if pct < 1.0 {
+                    continue;
+                }
+                let pct_txt = format!("{}%", pct.round() as u64);
+                let max_w = chord * 0.92;
+                let w = |t: &str| ui.painter().layout_no_wrap(t.to_string(), f.clone(), Color32::WHITE).size().x;
+                let label = if w(&format!("{name} {pct_txt}")) <= max_w {
+                    format!("{name} {pct_txt}")
+                } else if w(&pct_txt) <= max_w {
+                    pct_txt.clone()
+                } else {
+                    continue;
+                };
+                seg_labels.push((geo.point(mid_r, (a.a0 + a.a1) * 0.5), label, a.alpha, a.color));
+            }
+        }
         let hovered_label = hovered_anim.as_ref().map(|a| match a.kind {
             SegKind::Group { count, .. } => (trf("{count} smaller items", &[("count", &fmt_count(count as u64))]), a.size),
             SegKind::Free => (tr("Free space").to_string(), a.size),
@@ -464,6 +516,11 @@ impl App {
         // --- center label
         let p = ui.painter();
         let r0 = geo.r0;
+        for (at, label, alpha, color) in &seg_labels {
+            if chart.contains(*at) {
+                p.text(*at, Align2::CENTER_CENTER, label, font(11.0), with_alpha(readable_on(*color), *alpha));
+            }
+        }
         let _ = center_anim_color;
         let (title, size) = hovered_label.unwrap_or((center_label, center_size));
         let size_txt = fmt_size(size);
@@ -590,6 +647,25 @@ impl App {
             p.rect_stroke(panel, cr(12.0), Stroke::new(1.0, with_alpha(theme.stroke, 0.6)), egui::StrokeKind::Inside);
         }
         let treemap_mode = self.settings.chart_style == "treemap";
+        // biggest files under the panel view: worked out again when the tree changes
+        {
+            let s = &mut self.sessions[si];
+            let pv = s.panel_view;
+            let sig = {
+                let t = s.tree.read().unwrap();
+                (t.version, pv.node, pv.skip)
+            };
+            let due = !s.is_scanning() || s.facts_at.elapsed().as_millis() > 2000;
+            if sig != s.facts_sig && due {
+                let t = s.tree.read().unwrap();
+                s.largest = biggest_files(&t, pv.node, 3);
+                s.facts_sig = sig;
+                s.facts_at = Instant::now();
+            }
+        }
+        let dupes_extra: usize = self.dupes.as_ref().map(|d| d.groups.iter().map(|g| g.copies.len().saturating_sub(1)).sum()).unwrap_or(0);
+        let saved_bytes = self.settings.compressed_saved;
+        let mut open_dupes = false;
         let s = &self.sessions[si];
         let pv = s.panel_view;
         let selected = s.selected;
@@ -609,6 +685,11 @@ impl App {
         let mut new_sort: Option<u8> = None;
         let title = if pv.node == t.root && pv.skip == 0 { s.title.clone() } else { view_label(&t, pv) };
         let files = t.get(pv.node).files;
+        let path_txt = match t.get(pv.node).kind {
+            Kind::Dir | Kind::File => t.path(pv.node),
+            _ => String::new(),
+        };
+        let largest: Vec<(String, u64)> = s.largest.iter().filter_map(|&id| (t.is_alive(id) && t.get(id).kind == Kind::File).then(|| (t.get(id).name.to_string(), t.get(id).size))).collect();
         let inner = panel.shrink2(Vec2::new(18.0, 16.0));
 
         // header
@@ -619,14 +700,17 @@ impl App {
         let tt = widgets::truncate(&p, &title, &display(18.0), tw);
         p.text(inner.left_top() + Vec2::new(0.0, 2.0), Align2::LEFT_TOP, tt, display(20.0), theme.text);
         p.galley(Pos2::new(inner.right() - sg.size().x, inner.top() + 1.0), sg, theme.text);
+        // the full path sits under the name, with the tail always visible
+        let path_line = widgets::truncate_left(&p, &path_txt, &font(11.5), inner.width());
+        p.text(inner.left_top() + Vec2::new(0.0, 29.0), Align2::LEFT_TOP, path_line, font(11.5), theme.text_faint);
         // live counts change fast: keep them compact until the scan is done
         let count = |n: u64| if s.is_scanning() { crate::tree::fmt_count_compact(n) } else { fmt_count(n) };
         let sub = trf("{files} files · {items} items", &[("files", &count(files as u64)), ("items", &count(kids.len() as u64))]);
-        let sub = widgets::truncate(&p, &sub, &font(12.0), inner.width() - 78.0);
-        p.text(inner.left_top() + Vec2::new(0.0, 32.0), Align2::LEFT_TOP, sub, font(12.0), theme.text_faint);
+        let sub = widgets::truncate(&p, &sub, &font(12.0), inner.width() - 108.0);
+        p.text(inner.left_top() + Vec2::new(0.0, 46.0), Align2::LEFT_TOP, sub, font(12.0), theme.text_faint);
         // order of the list: biggest first, or by name
-        let sb = Rect::from_min_size(Pos2::new(inner.right() - 68.0, inner.top() + 28.0), Vec2::new(68.0, 22.0));
-        let sort_label = if s.list_sort == 1 { tr("A–Z") } else { tr("Size") };
+        let sb = Rect::from_min_size(Pos2::new(inner.right() - 92.0, inner.top() + 42.0), Vec2::new(92.0, 22.0));
+        let sort_label = if s.list_sort == 1 { tr("Sort: A–Z") } else { tr("Sort: Size") };
         if widgets::button(ui, sb, Id::new(("list-sort", si)), sort_label, None, BtnStyle::Ghost, &theme).clicked() {
             new_sort = Some(if s.list_sort == 1 { 0 } else { 1 });
         }
@@ -637,12 +721,12 @@ impl App {
             let text = tr("Space in use on the disk that is not in files the scan could read. It cannot be opened or deleted from here.");
             let g = p.layout(text.to_string(), font(12.0), theme.text_dim, inner.width());
             note_h = g.size().y + 10.0;
-            p.galley(inner.left_top() + Vec2::new(0.0, 56.0), g, theme.text_dim);
+            p.galley(inner.left_top() + Vec2::new(0.0, 70.0), g, theme.text_dim);
         }
 
         // rows
         let row_h = 30.0;
-        let top = inner.top() + 58.0 + note_h;
+        let top = inner.top() + 72.0 + note_h;
         let footer_h = if pv.node == t.root && matches!(s.target, Target::Volume(_)) { 64.0 } else { 26.0 };
         let avail = inner.bottom() - footer_h - top;
         let max_rows = ((avail / row_h).floor() as usize).max(1);
@@ -660,10 +744,11 @@ impl App {
         }
         let rows: Vec<Row> = kids[..show]
             .iter()
-            .map(|&c| {
+            .enumerate()
+            .map(|(k, &c)| {
                 let n = t.get(c);
                 let color = (if treemap_mode { s.treemap.color_of(c as u64) } else { s.anim.anims.get(&(c as u64)).map(|a| a.color) }).unwrap_or(match n.kind {
-                    Kind::Dir | Kind::File => theme.wheel_at(0.0),
+                    Kind::Dir | Kind::File => theme.sibling_color(k, 1, n.kind == Kind::File),
                     _ => theme.neutral,
                 });
                 Row {
@@ -706,42 +791,45 @@ impl App {
             }
             // a thin bar shows the share of the folder each row takes
             let share = (r.size as f32 / total as f32).clamp(0.0, 1.0);
-            if share > 0.01 {
-                let bw = (rr.width() - 24.0) * share;
-                p.rect_filled(Rect::from_min_size(Pos2::new(rr.left() + 8.0, rr.bottom() - 2.0), Vec2::new(bw, 2.0)), cr(1.0), with_alpha(r.color, 0.4));
+            if share > 0.004 {
+                let bw = ((rr.width() - 20.0) * share).max(3.0);
+                p.rect_filled(Rect::from_min_size(Pos2::new(rr.left() + 10.0, rr.bottom() - 3.0), Vec2::new(bw, 3.0)), cr(1.5), with_alpha(r.color, 0.55));
             }
-            let dot = Pos2::new(rr.left() + 16.0, rr.center().y - 1.0);
+            let ic = Rect::from_center_size(Pos2::new(rr.left() + 17.0, rr.center().y - 1.0), Vec2::splat(15.0));
             match r.kind {
-                Kind::Dir => {
-                    p.circle_filled(dot, 5.0 + h, r.color);
-                }
-                Kind::File => {
-                    p.rect_filled(Rect::from_center_size(dot, Vec2::splat(9.0 + h)), cr(2.5), r.color);
-                }
+                Kind::Dir => widgets::draw_icon(p, Icon::Folder, ic, r.color),
+                Kind::File => widgets::draw_icon(p, Icon::File, ic, r.color),
                 _ => {
-                    p.circle_stroke(dot, 4.5 + h, Stroke::new(1.8, r.color));
+                    p.circle_stroke(ic.center(), 4.5 + h, Stroke::new(1.8, r.color));
                 }
             }
             let tc = if r.collected { theme.text_faint } else if matches!(r.kind, Kind::SmallFiles | Kind::Hidden | Kind::Mount) { theme.text_dim } else { theme.text };
             let sz = fmt_size(r.size);
             let sw = p.layout_no_wrap(sz.clone(), bold(12.5), theme.text).size().x;
+            // the share of this view, in percent
+            let pct_val = share * 100.0;
+            let pct = if pct_val >= 1.0 { format!("{:.0}%", pct_val) } else { "<1%".to_string() };
+            let pw = p.layout_no_wrap(pct.clone(), font(11.0), theme.text_faint).size().x;
             // A short mark says the item is stored compressed already.
             let tag = r.compressed.then(|| tr("Compressed"));
             let tag_w = tag.map(|t| p.layout_no_wrap(t.to_string(), font(11.0), theme.text).size().x + 10.0).unwrap_or(0.0);
             let acorn_w = if r.collected { 18.0 } else { 0.0 };
-            let lw = rr.width() - 44.0 - sw - 12.0 - tag_w - acorn_w - if r.denied { 60.0 } else { 0.0 };
-            let lbl = widgets::truncate(p, &r.label, &font(13.0), lw);
+            let denied_w = if r.denied { 60.0 } else { 0.0 };
+            let pct_right = rr.right() - 12.0 - sw - 8.0;
+            let x = pct_right - pw - 10.0;
+            let lw = (x - acorn_w - tag_w - denied_w) - (rr.left() + 30.0) - 4.0;
+            let lbl = widgets::truncate(p, &r.label, &font(13.0), lw.max(20.0));
             p.text(Pos2::new(rr.left() + 30.0, rr.center().y - 1.0), Align2::LEFT_CENTER, lbl, font(13.0), tc);
             if r.denied {
-                p.text(Pos2::new(rr.right() - 16.0 - sw - 10.0, rr.center().y - 1.0), Align2::RIGHT_CENTER, tr("no access"), font(11.0), theme.warn);
+                p.text(Pos2::new(x - tag_w - acorn_w - 6.0, rr.center().y - 1.0), Align2::RIGHT_CENTER, tr("no access"), font(11.0), theme.warn);
             }
             if r.collected {
-                widgets::draw_icon(p, Icon::Acorn, Rect::from_center_size(Pos2::new(rr.right() - 16.0 - sw - 14.0, rr.center().y - 1.0), Vec2::splat(12.0)), theme.warn);
+                widgets::draw_icon(p, Icon::Acorn, Rect::from_center_size(Pos2::new(x - acorn_w + 5.0, rr.center().y - 1.0), Vec2::splat(12.0)), theme.warn);
             }
             if let Some(t) = tag {
-                let x = rr.right() - 16.0 - sw - 10.0 - acorn_w;
-                p.text(Pos2::new(x, rr.center().y - 1.0), Align2::RIGHT_CENTER, t, font(11.0), theme.accent);
+                p.text(Pos2::new(x - acorn_w, rr.center().y - 1.0), Align2::RIGHT_CENTER, t, font(11.0), theme.accent);
             }
+            p.text(Pos2::new(pct_right, rr.center().y - 1.0), Align2::RIGHT_CENTER, pct, font(11.0), theme.text_faint);
             p.text(Pos2::new(rr.right() - 12.0, rr.center().y - 1.0), Align2::RIGHT_CENTER, sz, bold(12.5), lerp_color(theme.text_dim, theme.text, h));
             if resp.drag_started() && !matches!(r.kind, Kind::Hidden | Kind::Mount) {
                 let at = resp.interact_pointer_pos().unwrap_or(rr.center());
@@ -771,6 +859,56 @@ impl App {
         if rows.is_empty() {
             let p = ui.painter();
             p.text(Pos2::new(inner.center().x, top + 40.0), Align2::CENTER_CENTER, if self.sessions[si].is_scanning() { tr("Scanning…") } else { tr("Empty") }, font(13.0), theme.text_faint);
+        }
+
+        // facts about this view, written in the free space under the list
+        let rows_bottom = top + (rows.len() + usize::from(more.is_some())) as f32 * row_h;
+        let facts_y = rows_bottom + 16.0;
+        let facts_bottom = inner.bottom() - footer_h - 6.0;
+        let saved_line = (saved_bytes > 0).then(|| trf("Space saved by compression: {size}", &[("size", &fmt_size(saved_bytes))]));
+        let mut need = 18.0 + 30.0;
+        if !largest.is_empty() {
+            need += 20.0 + largest.len() as f32 * 20.0 + 6.0;
+        }
+        if saved_line.is_some() {
+            need += 34.0;
+        }
+        if facts_bottom - facts_y >= need {
+            let p = ui.painter().clone();
+            p.line_segment([Pos2::new(inner.left(), facts_y), Pos2::new(inner.right(), facts_y)], Stroke::new(1.0, with_alpha(theme.stroke, 0.7)));
+            let mut y = facts_y + 18.0;
+            if !largest.is_empty() {
+                p.text(Pos2::new(inner.left(), y), Align2::LEFT_CENTER, tr("Largest files"), bold(11.5), theme.text_dim);
+                y += 20.0;
+                for (name, size) in &largest {
+                    let sz = fmt_size(*size);
+                    let sw = p.layout_no_wrap(sz.clone(), bold(12.0), theme.text).size().x;
+                    let nm = widgets::truncate(&p, name, &font(12.0), inner.width() - sw - 14.0);
+                    p.text(Pos2::new(inner.left(), y), Align2::LEFT_CENTER, nm, font(12.0), theme.text);
+                    p.text(Pos2::new(inner.right(), y), Align2::RIGHT_CENTER, sz, bold(12.0), theme.text_dim);
+                    y += 20.0;
+                }
+                y += 6.0;
+            }
+            let y_row = y;
+            if dupes_extra > 0 {
+                p.text(Pos2::new(inner.left(), y_row), Align2::LEFT_CENTER, tr("Duplicates"), font(12.0), theme.text_dim);
+                p.text(Pos2::new(inner.right(), y_row), Align2::RIGHT_CENTER, fmt_count(dupes_extra as u64), bold(12.0), theme.text);
+                y += 30.0;
+            } else {
+                // no duplicate scan yet: offer it right here
+                let b = Rect::from_min_size(Pos2::new(inner.left(), y_row - 13.0), Vec2::new(inner.width().min(190.0), 26.0));
+                if widgets::button(ui, b, Id::new(("panel-dupes", si)), tr("Find duplicates"), Some(Icon::Copies), BtnStyle::Ghost, &theme).clicked() {
+                    open_dupes = true;
+                }
+                y += 30.0;
+            }
+            if let Some(line) = saved_line {
+                let g = p.layout(line, font(12.0), theme.ok, inner.width());
+                if y - 4.0 + g.size().y <= facts_bottom {
+                    p.galley(Pos2::new(inner.left(), y - 4.0), g, theme.ok);
+                }
+            }
         }
 
         // footer
@@ -818,6 +956,9 @@ impl App {
                 _ => {}
             }
         }
+        if open_dupes {
+            self.open_dupes();
+        }
     }
 
     fn collector_ui(&mut self, ui: &mut Ui, rect: Rect, si: usize) {
@@ -837,8 +978,22 @@ impl App {
         let r = Rect::from_center_size(rect.center(), rect.size() * grow);
         self.bin_rect = r;
 
+        let undo: Option<Vec<u32>> = if count == 0 {
+            self.collector_undo
+                .as_ref()
+                .filter(|(u, v, t)| *u == si && !v.is_empty() && t.elapsed() < std::time::Duration::from_secs(12))
+                .map(|(_, v, _)| v.clone())
+        } else {
+            None
+        };
         let id = Id::new(("collector", si));
-        let btn_room = if show_compress { 230.0 } else { 118.0 };
+        let btn_room = if count > 0 {
+            if show_compress { 230.0 } else { 118.0 }
+        } else if undo.is_some() {
+            118.0
+        } else {
+            0.0
+        };
         let resp = ui.interact(Rect::from_min_max(r.min, Pos2::new(r.right() - btn_room, r.bottom())), id, Sense::click());
         let h = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered(), 0.12);
         let p = ui.painter();
@@ -853,8 +1008,9 @@ impl App {
         let tx = r.left() + 20.0;
         if count == 0 {
             let msg = if dragging { tr("Drop here to collect") } else { tr("Drag slices or rows here to collect them") };
-            let m = widgets::truncate(p, msg, &font(12.5), r.width() - btn_room - 32.0);
-            p.text(Pos2::new(tx, r.center().y), Align2::LEFT_CENTER, m, font(12.5), if dragging { theme.warn } else { theme.text_dim });
+            let col = if dragging { theme.warn } else { theme.text_dim };
+            let g = p.layout(msg.to_string(), font(12.5), col, (r.width() - btn_room - 36.0).max(40.0));
+            p.galley(Pos2::new(tx, r.center().y - g.size().y / 2.0), g, col);
         } else {
             p.text(Pos2::new(tx, r.center().y - 8.0), Align2::LEFT_CENTER, fmt_size(size), display(16.0), theme.text);
             p.text(Pos2::new(tx, r.center().y + 11.0), Align2::LEFT_CENTER, if count == 1 { tr("collected · 1 item").to_string() } else { trf("collected · {count} items", &[("count", &count)]) }, font(11.5), theme.text_dim);
@@ -862,30 +1018,25 @@ impl App {
         let btn = Rect::from_min_size(Pos2::new(r.right() - 112.0, r.center().y - 16.0), Vec2::new(100.0, 32.0));
         // Compress sits left of Delete, and only where it can work.
         let cbtn = show_compress.then(|| Rect::from_min_size(Pos2::new(r.right() - 224.0, r.center().y - 16.0), Vec2::new(106.0, 32.0)));
-        let undo: Option<Vec<u32>> = if count == 0 {
-            self.collector_undo
-                .as_ref()
-                .filter(|(u, v, t)| *u == si && !v.is_empty() && t.elapsed() < std::time::Duration::from_secs(12))
-                .map(|(_, v, _)| v.clone())
-        } else {
-            None
-        };
         let mut undo_now = false;
-        if undo.is_some() {
-            undo_now = widgets::button(ui, btn, id.with("undo"), tr("Undo clear"), Some(Icon::Back), BtnStyle::Subtle, &theme).clicked();
+        if count == 0 {
+            // nothing collected yet: keep the bar clean, only offer undo if it applies
+            if undo.is_some() {
+                undo_now = widgets::button(ui, btn, id.with("undo"), tr("Undo clear"), Some(Icon::Back), BtnStyle::Subtle, &theme).clicked();
+            }
         } else {
-            let del = widgets::button_ex(ui, btn, id.with("del"), tr("Delete"), Some(Icon::Trash), BtnStyle::Danger, &theme, count > 0 && !deleting);
+            let del = widgets::button_ex(ui, btn, id.with("del"), tr("Delete"), Some(Icon::Trash), BtnStyle::Danger, &theme, !deleting);
             if del.clicked() {
                 self.open_delete_confirm(si);
             }
-        }
-        if let Some(cb) = cbtn {
-            if widgets::button_ex(ui, cb, id.with("zip"), tr("Compress"), Some(Icon::Compress), BtnStyle::Subtle, &theme, count > 0 && !deleting).clicked() {
-                self.open_compress_confirm(si, false);
+            if let Some(cb) = cbtn {
+                if widgets::button_ex(ui, cb, id.with("zip"), tr("Compress"), Some(Icon::Compress), BtnStyle::Subtle, &theme, !deleting).clicked() {
+                    self.open_compress_confirm(si, false);
+                }
+                self.mark("compress", cb);
             }
-            self.mark("compress", cb);
+            self.mark("delete", btn);
         }
-        self.mark("delete", btn);
         self.mark("bin", r);
         if undo_now {
             if let Some(items) = undo {
@@ -1153,6 +1304,42 @@ impl App {
             }
         }
         let _ = TAU;
+    }
+}
+
+/// The `n` biggest files anywhere under `root`, biggest first.
+fn biggest_files(t: &Tree, root: u32, n: usize) -> Vec<u32> {
+    let mut best: Vec<(u64, u32)> = Vec::new();
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if !t.is_alive(id) {
+            continue;
+        }
+        let node = t.get(id);
+        if node.kind == Kind::File {
+            if best.len() < n || best.last().is_some_and(|b| node.size > b.0) {
+                best.push((node.size, id));
+                best.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+                best.truncate(n);
+            }
+        } else {
+            let mut c = node.first_child;
+            while c != NONE {
+                stack.push(c);
+                c = t.get(c).next_sibling;
+            }
+        }
+    }
+    best.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Dark or white text, whichever reads better on `bg`.
+fn readable_on(bg: Color32) -> Color32 {
+    let l = 0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32;
+    if l > 150.0 {
+        Color32::from_rgb(0x1d, 0x1d, 0x1f)
+    } else {
+        Color32::WHITE
     }
 }
 

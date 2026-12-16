@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "该回答里只有个人文件。请开启“将个人文件放入回收站”，然后再次点击“选择这些路径”。",
   "Saved {name}. Attach it to any AI chat.": "已保存 {name}。将其附加到任意 AI 聊天中。",
   "Could not save the file: {error}": "无法保存文件：{error}",
-  "Could not open the file: {error}": "无法打开文件：{error}"
+  "Could not open the file: {error}": "无法打开文件：{error}",
+  "Largest files": "最大的文件",
+  "Sort: Size": "排序：大小",
+  "Sort: A–Z": "排序：A–Z"
 }

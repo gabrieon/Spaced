@@ -790,8 +790,10 @@ impl App {
             self.goto_home();
             self.sfx(Sfx::BlipDown);
         }
-        let gear = Rect::from_center_size(Pos2::new(bar.right() - 24.0, cy), Vec2::splat(nav));
-        if widgets::icon_button(ui, gear, Id::new("dupes-settings"), Icon::Gear, &theme, true).clicked() {
+        let set_label = tr("Settings");
+        let sw = ui.painter().layout_no_wrap(set_label.to_string(), bold(12.5), Color32::WHITE).size().x + 46.0;
+        let gear = Rect::from_min_size(Pos2::new(bar.right() - 14.0 - sw, cy - 14.0), Vec2::new(sw, 28.0));
+        if widgets::button_ex(ui, gear, Id::new("dupes-settings"), set_label, Some(Icon::Gear), BtnStyle::Ghost, &theme, true).clicked() {
             self.open_modal(super::app::Modal::Settings);
         }
     }

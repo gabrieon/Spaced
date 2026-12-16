@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "Dat antwoord bevatte alleen persoonlijke bestanden. Zet \"Persoonlijke bestanden opnemen\" aan en druk dan opnieuw op \"Deze paden selecteren\".",
   "Saved {name}. Attach it to any AI chat.": "{name} opgeslagen. Voeg het toe aan een AI-chat.",
   "Could not save the file: {error}": "Bestand kon niet worden opgeslagen: {error}",
-  "Could not open the file: {error}": "Bestand kon niet worden geopend: {error}"
+  "Could not open the file: {error}": "Bestand kon niet worden geopend: {error}",
+  "Largest files": "Grootste bestanden",
+  "Sort: Size": "Sorteren: Grootte",
+  "Sort: A–Z": "Sorteren: A–Z"
 }

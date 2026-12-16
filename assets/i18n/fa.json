@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "آن پاسخ فقط فایل‌های شخصی داشت. «گنجاندن فایل‌های شخصی» را روشن کنید، سپس دوباره «انتخاب این مسیرها» را بزنید.",
   "Saved {name}. Attach it to any AI chat.": "{name} ذخیره شد. آن را به هر گفت‌وگوی هوش مصنوعی پیوست کنید.",
   "Could not save the file: {error}": "ذخیره فایل ممکن نشد: {error}",
-  "Could not open the file: {error}": "باز کردن فایل ممکن نشد: {error}"
+  "Could not open the file: {error}": "باز کردن فایل ممکن نشد: {error}",
+  "Largest files": "بزرگ‌ترین فایل‌ها",
+  "Sort: Size": "ترتیب: اندازه",
+  "Sort: A–Z": "ترتیب: A–Z"
 }

@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "В том ответе были только личные файлы. Включите «Включить личные файлы», затем снова нажмите «Выбрать эти пути».",
   "Saved {name}. Attach it to any AI chat.": "{name} сохранён. Прикрепите его к любому ИИ-чату.",
   "Could not save the file: {error}": "Не удалось сохранить файл: {error}",
-  "Could not open the file: {error}": "Не удалось открыть файл: {error}"
+  "Could not open the file: {error}": "Не удалось открыть файл: {error}",
+  "Largest files": "Самые большие файлы",
+  "Sort: Size": "Сортировка: Размер",
+  "Sort: A–Z": "Сортировка: А–Я"
 }

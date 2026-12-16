@@ -521,5 +521,8 @@
   "Only personal files were in that answer. Turn on Include personal files, then press Select these paths again.": "Câu trả lời đó chỉ có tệp cá nhân. Bật \"Bao gồm tệp cá nhân\", rồi nhấn lại \"Chọn các đường dẫn này\".",
   "Saved {name}. Attach it to any AI chat.": "Đã lưu {name}. Đính kèm tệp vào bất kỳ cuộc trò chuyện AI nào.",
   "Could not save the file: {error}": "Không thể lưu tệp: {error}",
-  "Could not open the file: {error}": "Không thể mở tệp: {error}"
+  "Could not open the file: {error}": "Không thể mở tệp: {error}",
+  "Largest files": "Tệp lớn nhất",
+  "Sort: Size": "Sắp xếp: Kích thước",
+  "Sort: A–Z": "Sắp xếp: A–Z"
 }

@@ -80,10 +80,10 @@ fn squarify(areas: &[f32], rect: Rect) -> Vec<Rect> {
     out
 }
 
-fn tile_color(theme: &Theme, kind: Kind, mid: f32, depth: u8) -> Color32 {
+fn tile_color(theme: &Theme, kind: Kind, index: usize, depth: u8) -> Color32 {
     match kind {
-        Kind::Dir => theme.segment_color(mid, depth as usize, false),
-        Kind::File => theme.segment_color(mid, depth as usize, true),
+        Kind::Dir => theme.sibling_color(index, depth as usize, false),
+        Kind::File => theme.sibling_color(index, depth as usize, true),
         Kind::SmallFiles => theme.aggregate_color(),
         Kind::Hidden => lerp_color(theme.neutral, theme.bg_bottom, 0.35),
         Kind::Mount | Kind::Link => theme.text_faint,
@@ -170,7 +170,6 @@ pub fn layout(tree: &Tree, view: View, area: Rect, max_depth: usize, theme: &The
             let frac = scaled[k] / area_total;
             let (c0, c1) = (h0 + (h1 - h0) * acc, h0 + (h1 - h0) * (acc + frac));
             acc += frac;
-            let mid = (c0 + c1) / 2.0;
             if k >= shown {
                 let skip = base_skip + shown;
                 out.push(Tile {
@@ -194,7 +193,7 @@ pub fn layout(tree: &Tree, view: View, area: Rect, max_depth: usize, theme: &The
                 kind: SegKind::Node(n.kind),
                 rect: *r,
                 depth,
-                color: tile_color(theme, n.kind, mid, depth),
+                color: tile_color(theme, n.kind, k, depth),
                 size: n.size,
                 nested: nest,
             });

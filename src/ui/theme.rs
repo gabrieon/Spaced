@@ -219,9 +219,7 @@ impl Theme {
         lerp_color(bg, Color32::BLACK, if self.dark { 0.14 } else { 0.07 })
     }
 
-    /// Final colour of a segment given its angular midpoint and depth.
-    pub fn segment_color(&self, mid: f32, depth: usize, is_file: bool) -> Color32 {
-        let base = self.wheel_at(mid);
+    fn shaded(&self, base: Color32, depth: usize, is_file: bool) -> Color32 {
         let (h, s, l) = to_hsl(base);
         let d = depth.saturating_sub(1) as f32;
         let mut l2 = l + d * self.depth_light;
@@ -231,5 +229,14 @@ impl Theme {
             s2 *= 0.85;
         }
         from_hsl(h, s2, l2.clamp(0.12, 0.88))
+    }
+
+    /// Colour of sibling number `i`: each folder gets its own colour.
+    pub fn sibling_color(&self, i: usize, depth: usize, is_file: bool) -> Color32 {
+        // wheel order chosen so neighbours differ: blue, purple, teal, indigo, cyan
+        const ORDER: [usize; 5] = [0, 4, 2, 3, 1];
+        let n = self.wheel.len();
+        let c = self.wheel[ORDER[i % ORDER.len()] % n];
+        self.shaded(Color32::from_rgb(c[0], c[1], c[2]), depth, is_file)
     }
 }
