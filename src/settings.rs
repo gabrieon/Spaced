@@ -61,6 +61,8 @@ pub struct Settings {
     /// the upstream build.
     pub update_migrated: bool,
     pub rings: usize,
+    /// "sunburst", "treemap" or "icicle".
+    pub chart_style: String,
     pub watch_fs: bool,
     pub ssh_history: Vec<String>,
     pub backup_folder: Option<String>,
@@ -94,6 +96,7 @@ impl Default for Settings {
             auto_install: false,
             update_migrated: false,
             rings: 6,
+            chart_style: "sunburst".into(),
             watch_fs: true,
             ssh_history: Vec::new(),
             backup_folder: None,
@@ -119,6 +122,9 @@ impl Settings {
         let path = Self::path();
         let raw = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
         let mut s: Settings = raw.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+        if s.chart_style.is_empty() {
+            s.chart_style = "sunburst".into();
+        }
         // Old builds kept the counted-savings map in settings.json. Move
         // its entries to their own file once, and drop the old key.
         if let Some(raw) = raw.as_deref() {

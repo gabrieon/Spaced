@@ -28,7 +28,7 @@ use crate::update::Updater;
 
 use crate::watch::FsWatch;
 
-use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Pos2, Rect};
+use eframe::egui::{self, Align2, Color32, FontData, FontDefinitions, FontFamily, Id, Pos2, Rect, Sense, Stroke, Vec2};
 
 use std::collections::HashSet;
 
@@ -103,6 +103,10 @@ pub struct Session {
     pub fwd: Vec<View>,
 
     pub anim: Animator,
+
+        pub treemap: super::treemap::TreemapState,
+    pub icicle: super::treemap::TreemapState,
+    pub bubbles: super::bubbles::BubbleState,
 
     pub layout_sig: (u64, View, usize, i32, String),
 
@@ -229,6 +233,10 @@ impl Session {
             fwd: Vec::new(),
 
             anim: Animator::default(),
+
+                        treemap: Default::default(),
+            icicle: Default::default(),
+            bubbles: Default::default(),
 
             layout_sig: (0, root, 0, 0, String::new()),
 
@@ -755,7 +763,7 @@ pub struct App {
         pub home_history: Vec<crate::history::Snapshot>,
     pub home_history_dirty: bool,
     /// Cached home disk layout: (mount, total bytes, segments).
-    pub home_disk_cache: Option<(String, u64, Vec<super::sunburst::Seg>)>,
+    pub home_disk_cache: Option<(String, u64, u64, Vec<super::sunburst::Seg>)>,
 
     /// What-changed state (saved scans), once opened.
     pub compare: super::compare::CompareState,
@@ -970,6 +978,10 @@ impl App {
         if pruned > 0 {
             settings.compressed_saved = settings.compressed_saved.saturating_sub(pruned);
             settings.save();
+        }
+
+        if let Ok(style) = std::env::var("SQUIRRELDISK_CHART") {
+            settings.chart_style = style;
         }
 
         let lang = crate::i18n::resolve(&std::env::var("SQUIRRELDISK_LANG").unwrap_or_else(|_| settings.language.clone()));
@@ -2191,9 +2203,13 @@ impl eframe::App for App {
 
         // the safe area set in `lib.rs`).
 
-        let screen = ctx.content_rect();
+        let full_screen = ctx.content_rect();
+        #[cfg(windows)]
+        let screen = Rect::from_min_max(Pos2::new(full_screen.min.x, full_screen.min.y + 32.0), full_screen.max);
+        #[cfg(not(windows))]
+        let screen = full_screen;
 
-        widgets::vgradient(ui.painter(), screen, self.theme.bg_top, self.theme.bg_bottom);
+        widgets::vgradient(ui.painter(), full_screen, self.theme.bg_top, self.theme.bg_bottom);
 
         // Windows: tint the native caption to the theme and draw our own
 
@@ -2247,6 +2263,136 @@ impl eframe::App for App {
 
             }
 
+        }
+
+        // Windows: our own title bar (native decorations are off) with
+        // blue / yellow / red hover icons on the caption buttons.
+        #[cfg(windows)]
+        {
+            let bar = Rect::from_min_size(full_screen.min, Vec2::new(full_screen.width(), 32.0));
+            // drag to move (whole bar, buttons take precedence below)
+            let resp = ui.interact(bar, Id::new("win-drag"), Sense::click_and_drag());
+            if resp.drag_started() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if resp.double_clicked() {
+                let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+            }
+            let p = ui.painter();
+            p.rect_filled(bar, 0.0, self.theme.bg_top);
+            let bw = 46.0f32;
+            let bh = 32.0f32;
+            let mk = |i: usize| Rect::from_min_size(Pos2::new(full_screen.right() - (3 - i) as f32 * bw, full_screen.top()), Vec2::new(bw, bh));
+            // minimize (blue)
+            let r_min = mk(0);
+            // maximize/restore (yellow)
+            let r_max = mk(1);
+            // close (red)
+            let r_close = mk(2);
+            let maxed = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            let blue = Color32::from_rgb(0, 122, 255);
+            let yellow = Color32::from_rgb(255, 193, 7);
+            let red = Color32::from_rgb(255, 59, 48);
+            let default_col = self.theme.text;
+            // minimize
+            {
+                let resp = ui.interact(r_min, Id::new("win-min"), Sense::click());
+                let hov = resp.hovered();
+                if hov { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+                if resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
+                let col = if hov { blue } else { default_col };
+                let ctr = r_min.center();
+                p.line_segment([Pos2::new(ctr.x - 7.0, ctr.y), Pos2::new(ctr.x + 7.0, ctr.y)], Stroke::new(if hov { 2.4 } else { 1.2 }, col));
+            }
+            // maximize / restore
+            {
+                let resp = ui.interact(r_max, Id::new("win-max"), Sense::click());
+                let hov = resp.hovered();
+                if hov { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+                if resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maxed)); }
+                let col = if hov { yellow } else { default_col };
+                let ctr = r_max.center();
+                if maxed {
+                    // restore: two overlapping squares
+                    let a = Rect::from_center_size(Pos2::new(ctr.x - 2.0, ctr.y + 2.0), Vec2::splat(10.0));
+                    let b = Rect::from_center_size(Pos2::new(ctr.x + 2.0, ctr.y - 2.0), Vec2::splat(10.0));
+                    p.rect_stroke(a, 2.0, Stroke::new(if hov { 2.4 } else { 1.2 }, col), egui::StrokeKind::Inside);
+                    p.rect_stroke(b, 2.0, Stroke::new(if hov { 2.4 } else { 1.2 }, col), egui::StrokeKind::Inside);
+                } else {
+                    let r = Rect::from_center_size(ctr, Vec2::splat(12.0));
+                    p.rect_stroke(r, 2.0, Stroke::new(if hov { 2.4 } else { 1.2 }, col), egui::StrokeKind::Inside);
+                }
+            }
+            // close
+            {
+                let resp = ui.interact(r_close, Id::new("win-close"), Sense::click());
+                let hov = resp.hovered();
+                if hov { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+                if resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+                let col = if hov { red } else { default_col };
+                let ctr = r_close.center();
+                p.line_segment([Pos2::new(ctr.x - 6.0, ctr.y - 6.0), Pos2::new(ctr.x + 6.0, ctr.y + 6.0)], Stroke::new(if hov { 2.4 } else { 1.2 }, col));
+                p.line_segment([Pos2::new(ctr.x + 6.0, ctr.y - 6.0), Pos2::new(ctr.x - 6.0, ctr.y + 6.0)], Stroke::new(if hov { 2.4 } else { 1.2 }, col));
+            }
+            // resize handles (left, right, bottom, corners)
+            let t = 6.0f32;
+            // bottom
+            {
+                let r = Rect::from_min_max(Pos2::new(full_screen.left() + t, full_screen.bottom() - t), Pos2::new(full_screen.right() - t, full_screen.bottom()));
+                let resp = ui.interact(r, Id::new("rs-s"), Sense::drag());
+                if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::South)); }
+            }
+            // left
+            {
+                let r = Rect::from_min_max(Pos2::new(full_screen.left(), full_screen.top() + 32.0), Pos2::new(full_screen.left() + t, full_screen.bottom() - t));
+                let resp = ui.interact(r, Id::new("rs-w"), Sense::drag());
+                if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::West)); }
+            }
+            // right
+            {
+                let r = Rect::from_min_max(Pos2::new(full_screen.right() - t, full_screen.top() + 32.0), Pos2::new(full_screen.right(), full_screen.bottom() - t));
+                let resp = ui.interact(r, Id::new("rs-e"), Sense::drag());
+                if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::East)); }
+            }
+            // bottom-left
+            {
+                let r = Rect::from_min_max(Pos2::new(full_screen.left(), full_screen.bottom() - t), Pos2::new(full_screen.left() + t * 2.0, full_screen.bottom()));
+                let resp = ui.interact(r, Id::new("rs-sw"), Sense::drag());
+                if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::SouthWest)); }
+            }
+            // bottom-right
+            {
+                let r = Rect::from_min_max(Pos2::new(full_screen.right() - t * 2.0, full_screen.bottom() - t), Pos2::new(full_screen.right(), full_screen.bottom()));
+                let resp = ui.interact(r, Id::new("rs-se"), Sense::drag());
+                if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::SouthEast)); }
+            }
+            // top edge (whole width, left of the caption buttons)
+            {
+                let r = Rect::from_min_max(full_screen.left_top(), Pos2::new(full_screen.right() - 3.0 * 46.0, full_screen.top() + t));
+                let resp = ui.interact(r, Id::new("rs-n"), Sense::drag());
+                if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::North)); }
+            }
+            // top-left / top-right corners for resize north
+            {
+                let r = Rect::from_min_max(full_screen.left_top(), Pos2::new(full_screen.left() + t * 2.0, full_screen.top() + t));
+                let resp = ui.interact(r, Id::new("rs-nw"), Sense::drag());
+                if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::NorthWest)); }
+            }
+            {
+                let r = Rect::from_min_max(Pos2::new(full_screen.right() - t * 2.0, full_screen.top()), full_screen.right_top() + Vec2::new(0.0, t));
+                let resp = ui.interact(r, Id::new("rs-ne"), Sense::drag());
+                if resp.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::NorthEast)); }
+            }
+        }
+
+        // App logo and name, top right inside the window.
+        #[cfg(windows)]
+        {
+            let p = ui.painter();
+            let icon_r = Rect::from_min_size(Pos2::new(screen.left() + 10.0, screen.top() + 4.0), Vec2::splat(28.0));
+            widgets::draw_icon(p, widgets::Icon::Acorn, icon_r, self.theme.accent);
+            p.text(Pos2::new(screen.left() + 46.0, screen.top() + 18.0), Align2::LEFT_CENTER, "Spaced", widgets::bold(18.0), self.theme.text);
         }
 
         self.context_menu_ui(&ctx);
@@ -2390,7 +2536,7 @@ impl eframe::App for App {
 
                 Screen::Session(i) => self.sessions.get(i).is_some_and(|s| !s.anim.settled),
 
-                Screen::Home => false,
+                Screen::Home => true,
 
                 Screen::Settings => false,
 

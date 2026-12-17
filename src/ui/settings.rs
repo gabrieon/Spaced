@@ -156,6 +156,25 @@ impl App {
             widgets::stepper(ui, sr, Id::new("rings"), &mut s.rings, 3, 9, &theme);
             y += 50.0;
 
+            // chart style: sunburst, treemap or icicle
+            {
+                let p = ui.painter();
+                p.text(Pos2::new(cx, y + 12.0), Align2::LEFT_CENTER, tr("Chart style"), bold(13.5), theme.text);
+                p.text(Pos2::new(cx, y + 30.0), Align2::LEFT_CENTER, tr("Rings, nested boxes or layered rows"), font(11.5), theme.text_dim);
+            }
+            let styles = [("sunburst", tr("Sunburst")), ("treemap", tr("Treemap")), ("icicle", tr("Icicle")), ("bubbles", tr("Bubbles"))];
+            let bw = 100.0;
+            let bgap = 6.0;
+            let total = styles.len() as f32 * bw + (styles.len() as f32 - 1.0) * bgap;
+            for (k, (value, label)) in styles.into_iter().enumerate() {
+                let r = Rect::from_min_size(Pos2::new(cx + cw - total + k as f32 * (bw + bgap), y + 6.0), Vec2::new(bw, 32.0));
+                let style = if s.chart_style == value { BtnStyle::Primary } else { BtnStyle::Subtle };
+                if widgets::button(ui, r, Id::new(("chart-style", value)), label, None, style, &theme).clicked() {
+                    s.chart_style = value.to_string();
+                }
+            }
+            y += 50.0;
+
             // system integration: the folder menu and the terminal command
             let folder_menu = if cfg!(target_os = "macos") {
                 tr("Adds “Scan with SquirrelDisk” to Quick Actions when you right-click a folder in Finder")

@@ -181,6 +181,11 @@ fn run_gui(folder: Option<std::path::PathBuf>) {
     // Windows keeps its native frame. `ui::titlebar::apply` tints the
     // caption to the theme colour; the app never draws its own title row
     // (that broke resize edges and made the window hard to close).
+    // Windows: use our own title bar so the caption buttons can take the
+    // blue / yellow / red hover colours. The window stays resizable.
+    if cfg!(target_os = "windows") {
+        viewport = viewport.with_decorations(false).with_resizable(true);
+    }
     // centred at the default size; the app then sizes it to the screen
     let options = eframe::NativeOptions { viewport, multisampling: 0, centered: true, ..Default::default() };
     if let Err(e) = eframe::run_native("SquirrelDisk", options, Box::new(|cc| {

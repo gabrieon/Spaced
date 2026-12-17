@@ -93,7 +93,12 @@ impl App {
             (chart, panel, collector)
         };
 
-        self.chart_ui(ui, chart, panel, si);
+        match self.settings.chart_style.as_str() {
+            "treemap" => self.treemap_ui(ui, chart, panel, si),
+            "icicle" => self.icicle_ui(ui, chart, panel, si),
+            "bubbles" => self.bubbles_ui(ui, chart, panel, si),
+            _ => self.chart_ui(ui, chart, panel, si),
+        }
         self.panel_ui(ui, panel, si);
         self.collector_ui(ui, collector, si);
 
@@ -638,6 +643,7 @@ impl App {
 
     fn panel_ui(&mut self, ui: &mut Ui, panel: Rect, si: usize) {
         let theme = self.theme.clone();
+        let chart_mode = self.settings.chart_style.clone();
         {
             let p = ui.painter();
             widgets::shadow(p, panel, 18.0, 0.5, &theme);
@@ -803,7 +809,11 @@ impl App {
             .enumerate()
             .map(|(k, &c)| {
                 let n = t.get(c);
-                let laid_out = s.anim.anims.get(&(c as u64)).map(|a| a.color);
+                let laid_out = match chart_mode.as_str() {
+                    "treemap" => s.treemap.color_of(c as u64),
+                    "icicle" => s.icicle.color_of(c as u64),
+                    _ => s.anim.anims.get(&(c as u64)).map(|a| a.color),
+                };
                 let color = laid_out.unwrap_or(match n.kind {
                     Kind::Dir | Kind::File => theme.sibling_color(k, 1, n.kind == Kind::File),
                     _ => theme.neutral,

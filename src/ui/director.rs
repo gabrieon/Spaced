@@ -252,6 +252,24 @@ impl App {
             Aim::Node(rel) => {
                 let Screen::Session(i) = self.screen else { return screen.center() };
                 let s = &self.sessions[i];
+                if self.settings.chart_style == "bubbles" {
+                    let st = &s.bubbles;
+                    let t = s.tree.read().unwrap();
+                    let (id, exact) = t.find_path(&format!("{}/{}", t.root_path.trim_end_matches('/'), rel));
+                    drop(t);
+                    return if exact { st.center_of(id as u64).unwrap_or(screen.center()) } else { screen.center() };
+                }
+                let flat = match self.settings.chart_style.as_str() {
+                    "treemap" => Some(&s.treemap),
+                    "icicle" => Some(&s.icicle),
+                    _ => None,
+                };
+                if let Some(st) = flat {
+                    let t = s.tree.read().unwrap();
+                    let (id, exact) = t.find_path(&format!("{}/{}", t.root_path.trim_end_matches('/'), rel));
+                    drop(t);
+                    return if exact { st.center_of(id as u64).unwrap_or(screen.center()) } else { screen.center() };
+                }
                 let Some(geo) = s.geo else { return screen.center() };
                 let t = s.tree.read().unwrap();
                 let full = format!("{}/{}", t.root_path.trim_end_matches('/'), rel);
